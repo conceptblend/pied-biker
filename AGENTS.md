@@ -6,8 +6,9 @@ This repo (working title "Pied Biker") is for a simple tool that extracts inform
 
 - Use only what we need; nothing more. Don't import libraries when there's an easier way.
 - Keep it simple, really simple.
-- The shell is your friend.
+- Runtime zero dependencies — modern Node stdlib (fetch, test runner) is enough; keep dev tooling minimal.
 
 ## Constraints
 
+- TypeScript on Node 24, compiled with `tsc`; no runtime dependencies.
 - Make the whole thing run as a github action.
