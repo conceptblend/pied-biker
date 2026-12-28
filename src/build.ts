@@ -5,7 +5,27 @@ export function buildOutputRace(
   status: StartlistStatus,
   matchedRiders: string[],
 ): OutputRace {
-  throw new Error("not implemented");
+  const stageInfo =
+    race.stage_type === "multi-stage" &&
+    race.total_stages !== null &&
+    race.total_stages > 1
+      ? `Stage ${race.stage_number} of ${race.total_stages}`
+      : null;
+
+  return {
+    name: race.title,
+    date: race.date,
+    url: `${race.edition_url}startlist/`,
+    country: race.country,
+    time_start: race.time_start,
+    time_end: race.time_end,
+    distance: race.distance,
+    location_start: race.location_start,
+    location_end: race.location_end,
+    stage_info: stageInfo,
+    startlist_status: status,
+    matched_riders: matchedRiders,
+  };
 }
 
 export function buildOutput(
@@ -13,5 +33,9 @@ export function buildOutput(
   raceDate: string | null,
   races: OutputRace[],
 ): Output {
-  throw new Error("not implemented");
+  return {
+    generated_at: generatedAt,
+    race_date: raceDate,
+    races,
+  };
 }
