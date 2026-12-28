@@ -181,6 +181,9 @@ export function parseRacesPage(html: string): Race[] {
       stage_number: stageNumber,
       total_stages: totalStages,
       state: requireString(value.state),
+      discipline: "road",
+      classification: null,
+      source_id: null,
     });
   }
 

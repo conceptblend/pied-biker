@@ -81,6 +81,8 @@ test("matched: selects ongoing Vuelta, matches rider, and writes output.json", a
         date: "2026-08-22",
         url: VUELTA_STARTLIST_URL,
         country: "Spain",
+        discipline: "road",
+        classification: null,
         time_start: "12:42",
         time_end: "16:30",
         distance: 171,

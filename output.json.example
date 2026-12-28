@@ -7,6 +7,8 @@
       "date": "2026-08-22",
       "url": "https://www.domestiquecycling.com/en/cycling-races/vuelta-a-espana/2026/startlist/",
       "country": "Spain",
+      "discipline": "road",
+      "classification": null,
       "time_start": "12:42",
       "time_end": "16:30",
       "distance": 171,

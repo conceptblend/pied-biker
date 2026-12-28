@@ -80,6 +80,9 @@ test("parseRacesPage enriches the ongoing Vuelta from matchcenter", () => {
     stage_number: 8,
     total_stages: 21,
     state: "ongoing",
+    discipline: "road",
+    classification: null,
+    source_id: null,
   } satisfies Race);
 });
 
@@ -105,6 +108,9 @@ test("parseRacesPage enriches single-stage races and handles empty location", ()
     stage_number: 1,
     total_stages: 1,
     state: "upcoming",
+    discipline: "road",
+    classification: null,
+    source_id: null,
   } satisfies Race);
 });
 
@@ -128,6 +134,9 @@ test("parseRacesPage leaves enrichment null for races absent from matchcenter", 
     stage_number: null,
     total_stages: null,
     state: "upcoming",
+    discipline: "road",
+    classification: null,
+    source_id: null,
   } satisfies Race);
 });
 
@@ -152,6 +161,9 @@ test("parseRacesPage works when matchcenter is absent", () => {
     stage_number: null,
     total_stages: null,
     state: "upcoming",
+    discipline: "road",
+    classification: null,
+    source_id: null,
   } satisfies Race);
 });
 
