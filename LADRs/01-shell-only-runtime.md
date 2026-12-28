@@ -1,6 +1,6 @@
 ---
 date: 2026-04-04
-status: accepted
+status: superseded by ADR 10
 ---
 
 # ADR 1: Shell-Only Runtime
