@@ -13,14 +13,23 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
-      - name: Install jq
-        run: sudo apt-get install -y jq
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
 
-      - name: Make scripts executable
-        run: chmod +x *.sh
+      - name: Install dependencies
+        run: npm ci
 
-      - name: Run find_next_race.sh
-        run: ./find_next_race.sh
+      - name: Build
+        run: npm run build
+
+      - name: Test
+        run: npm test
+
+      - name: Run pied-biker
+        run: node dist/src/main.js
 
       - name: Stage output for deploy
         run: mkdir -p _deploy && cp output.json _deploy/output.json
