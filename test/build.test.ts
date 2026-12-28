@@ -20,6 +20,9 @@ function makeRace(overrides: Partial<Race> = {}): Race {
     stage_number: 8,
     total_stages: 21,
     state: "ongoing",
+    discipline: "road",
+    classification: null,
+    source_id: null,
     ...overrides,
   };
 }
@@ -92,6 +95,8 @@ test("buildOutputRace maps fields and appends startlist/ to the edition URL", ()
     date: "2026-08-22",
     url: "https://www.domestiquecycling.com/en/cycling-races/vuelta-a-espana/2026/startlist/",
     country: "Spain",
+    discipline: "road",
+    classification: null,
     time_start: "12:42",
     time_end: "16:30",
     distance: 171,
@@ -126,6 +131,8 @@ test("buildOutputRace passes null enrichment fields through unchanged", () => {
     date: "2026-09-11",
     url: "https://www.domestiquecycling.com/en/cycling-races/gp-quebec/2026/startlist/",
     country: "Canada",
+    discipline: "road",
+    classification: null,
     time_start: null,
     time_end: null,
     distance: null,
@@ -135,6 +142,66 @@ test("buildOutputRace passes null enrichment fields through unchanged", () => {
     startlist_status: "unavailable",
     matched_riders: [],
   });
+});
+
+test("buildOutputRace keeps the cyclocross24 race URL for cyclocross races", () => {
+  const race = makeRace({
+    date: "2026-12-29",
+    title: "UCI World Cup Besançon",
+    edition_url: "https://cyclocross24.com/race/besancon/",
+    country: "France",
+    time_start: null,
+    time_end: null,
+    distance: null,
+    location_start: null,
+    location_end: null,
+    stage_type: null,
+    stage_number: null,
+    total_stages: null,
+    state: "upcoming",
+    discipline: "cyclocross",
+    classification: "CDM",
+    source_id: "18705",
+  });
+
+  assert.deepEqual(buildOutputRace(race, "unavailable", []), {
+    name: "UCI World Cup Besançon",
+    date: "2026-12-29",
+    url: "https://cyclocross24.com/race/besancon/",
+    country: "France",
+    discipline: "cyclocross",
+    classification: "CDM",
+    time_start: null,
+    time_end: null,
+    distance: null,
+    location_start: null,
+    location_end: null,
+    stage_info: null,
+    startlist_status: "unavailable",
+    matched_riders: [],
+  });
+});
+
+test("buildOutputRace preserves the CM classification for cyclocross championships", () => {
+  const race = makeRace({
+    date: "2027-01-31",
+    title: "UCI World Championships Oostende",
+    edition_url: "https://cyclocross24.com/race/world-championships/",
+    country: "Belgium",
+    stage_type: null,
+    stage_number: null,
+    total_stages: null,
+    state: "upcoming",
+    discipline: "cyclocross",
+    classification: "CM",
+    source_id: "18829",
+  });
+
+  const output = buildOutputRace(race, "no_match", []);
+  assert.equal(output.url, "https://cyclocross24.com/race/world-championships/");
+  assert.equal(output.discipline, "cyclocross");
+  assert.equal(output.classification, "CM");
+  assert.equal(output.stage_info, null);
 });
 
 test("buildOutput wraps races in the published output shape", () => {

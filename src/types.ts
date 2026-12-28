@@ -1,5 +1,7 @@
 export type StartlistStatus = "matched" | "no_match" | "unavailable";
 
+export type Discipline = "road" | "cyclocross";
+
 export interface Race {
   date: string;                 // dateStart, YYYY-MM-DD
   title: string;
@@ -14,6 +16,9 @@ export interface Race {
   stage_number: number | null;
   total_stages: number | null;
   state: string;                // "upcoming" | "ongoing" | ...
+  discipline: Discipline;
+  classification: string | null; // "CDM" | "CM" | null
+  source_id: string | null;      // CX: cyclocross24 Men Elite numeric race id; road: null
 }
 
 export interface OutputRace {
@@ -21,6 +26,8 @@ export interface OutputRace {
   date: string;
   url: string;
   country: string;
+  discipline: Discipline;
+  classification: string | null;
   time_start: string | null;
   time_end: string | null;
   distance: number | null;

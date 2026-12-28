@@ -12,11 +12,18 @@ export function buildOutputRace(
       ? `Stage ${race.stage_number} of ${race.total_stages}`
       : null;
 
+  const url =
+    race.discipline === "cyclocross"
+      ? race.edition_url
+      : `${race.edition_url}startlist/`;
+
   return {
     name: race.title,
     date: race.date,
-    url: `${race.edition_url}startlist/`,
+    url,
     country: race.country,
+    discipline: race.discipline,
+    classification: race.classification,
     time_start: race.time_start,
     time_end: race.time_end,
     distance: race.distance,

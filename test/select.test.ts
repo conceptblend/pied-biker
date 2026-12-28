@@ -19,6 +19,9 @@ function makeRace(overrides: Partial<Race>): Race {
     stage_number: null,
     total_stages: null,
     state: "upcoming",
+    discipline: "road",
+    classification: null,
+    source_id: null,
     ...overrides,
   };
 }
