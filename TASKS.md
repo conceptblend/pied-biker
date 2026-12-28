@@ -22,7 +22,7 @@
 ### T3 · Startlist fetcher
 - [x] `src/domestique.ts` (`parseStartlist`) + `src/fetch.ts` — fetches Domestique edition page, extracts rider names from `var edition_data`
   - Output: rider names `firstName lastName`; empty list when the page loads without a published startlist
-  - Network/HTTP/parse failures throw instead of yielding `"unavailable"` (ADR 10)
+  - Network/HTTP failures and malformed embedded JSON throw instead of yielding `"unavailable"` (ADR 10)
 
 ### T4 · Main orchestrator
 - [x] `src/main.ts` — orchestrates T2/T3 with `src/build.ts` and `src/log.ts`, writes `output.json`

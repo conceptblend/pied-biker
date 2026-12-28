@@ -25,12 +25,12 @@ Port the tool to **TypeScript on Node 24**, compiled with `tsc`, keeping **zero 
 
 - HTTP via built-in `fetch`; JSON via `JSON.parse`; tests via built-in `node:test`; logging to stdout/stderr (debug dumps retained).
 - Dev-only dependencies: `typescript` and `@types/node`. Package manager: `npm` with a committed `package-lock.json`.
-- GitHub Action pins Node 24 via `actions/setup-node@v4`, runs `npm ci`, `npm run build`, `npm test`, then `node dist/main.js`. Deploy of `output.json` to `gh-pages` is unchanged.
+- GitHub Action pins Node 24 via `actions/setup-node@v4`, runs `npm ci`, `npm run build`, `npm test`, then `node dist/src/main.js`. Deploy of `output.json` to `gh-pages` is unchanged.
 - The port also makes the structural changes that motivate it:
   - Separate pure functions from I/O: `extractEmbeddedJson`, `parseRacesPage` (calendar + matchcenter), `parseStartlist`, `selectNextDate`, `buildOutput`; thin entry point in `main.ts`.
   - An explicit data model in `src/types.ts` covering calendar entries, matchcenter stages, enrichment fields, `StartlistStatus`, and the published `Output`/`OutputRace` schema from `REQUIREMENTS.md`.
   - Checked-in HTML/JSON fixtures with offline tests for parsing, filtering, date selection, and output shaping. A separate optional live smoke test remains for manual use.
-  - Explicit error semantics: network/HTTP failures and missing expected embedded markers fail the run (non-zero exit) instead of masquerading as `"unavailable"`. Only a successfully fetched edition page with no/empty startlist yields `"unavailable"`.
+  - Explicit error semantics: network/HTTP failures and malformed embedded JSON fail the run (non-zero exit) instead of masquerading as `"unavailable"`. A missing `race_calendar` also fails the run; a missing `matchcenter` is tolerated (enrichment stays `null`, per ADR 9). An edition page that loads without a published startlist (absent `edition_data`, missing/empty `startList`) still yields `"unavailable"`, preserving ADR 8 behavior.
 - Output contract (`output.json` path, field names, null rules, status values) is unchanged.
 
 ## Consequences

@@ -56,11 +56,11 @@ Edition URL comes directly from `race_calendar`, so no slug derivation is needed
 8. Write `output.json`.
 
 ### Error semantics
-- Network failures, non-2xx HTTP responses, and missing expected embedded markers
-  (`race_calendar`, `matchcenter`, or the `edition_data` marker) fail the run
-  loudly with a non-zero exit.
-- `"unavailable"` only means the edition page loaded successfully but no
-  startlist has been published yet (missing/empty `startList`).
+- Network failures, non-2xx HTTP responses, malformed embedded JSON, and a
+  missing `race_calendar` marker fail the run loudly with a non-zero exit.
+- A missing `matchcenter` is tolerated: enrichment fields stay `null` (ADR 9).
+- `"unavailable"` means the edition page loaded successfully but no startlist
+  has been published yet (absent `edition_data`, missing/empty `startList`).
 
 ---
 
