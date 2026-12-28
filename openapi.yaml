@@ -5,8 +5,9 @@ info:
   version: "1.0"
   description: >
     Static JSON output published to GitHub Pages daily.
-    Reports the next upcoming UCI Men's Elite UWT road race and whether
-    any watched riders appear in its startlist.
+    Reports the next upcoming UCI Men's Elite UWT road race or cyclocross
+    World Cup (CDM) / World Championships (CM) race and whether any watched
+    riders appear in its startlist.
 
 servers:
   - url: https://conceptblend.github.io/pied-biker
@@ -42,15 +43,15 @@ components:
           type: ["string", "null"]
           format: date
           description: >
-            Start date of the reported race. Null when no upcoming UWT races
-            are found (end-of-season or data unavailable).
+            Start date of the reported race. Null when no upcoming road UWT or
+            cyclocross CDM/CM races are found (end-of-season or data unavailable).
           examples: ["2026-04-06"]
         races:
           type: array
           description: >
-            All races starting on race_date. Typically one entry; may be more
-            if multiple UWT races share the same start date. Empty array when
-            race_date is null.
+            All races starting on race_date (road and/or cyclocross). Typically
+            one entry; may be more if multiple races share the same start date.
+            Empty array when race_date is null.
           items:
             $ref: "#/components/schemas/Race"
 
@@ -61,6 +62,8 @@ components:
         - date
         - url
         - country
+        - discipline
+        - classification
         - time_start
         - time_end
         - distance
@@ -72,60 +75,84 @@ components:
       properties:
         name:
           type: string
-          description: Race title as it appears on Domestique.
+          description: Race title as it appears on Domestique (road) or Cyclocross24 (cyclocross).
           examples: ["Itzulia Basque Country"]
         date:
           type: string
           format: date
-          description: Race start date (stage 1 for multi-stage races).
+          description: Race start date (stage 1 for multi-stage races; Men Elite race day for CX).
           examples: ["2026-04-06"]
         url:
           type: string
           format: uri
-          description: Direct URL to the Domestique startlist page for this race.
+          description: >
+            Direct URL for this race: the Domestique startlist page for road,
+            or the Cyclocross24 race page for cyclocross (no `startlist/` suffix).
           examples: ["https://www.domestiquecycling.com/en/cycling-races/itzulia-basque-country/2026/startlist/"]
         country:
           type: string
           description: Country where the race is held.
           examples: ["Spain"]
+        discipline:
+          type: string
+          enum:
+            - road
+            - cyclocross
+          description: Discipline of the race.
+          examples: ["road"]
+        classification:
+          type: ["string", "null"]
+          enum:
+            - CDM
+            - CM
+            - null
+          description: >
+            Cyclocross classification (`CDM` World Cup, `CM` World Championships).
+            Null for road races.
+          examples: [null]
         time_start:
           type: ["string", "null"]
           description: >
             Scheduled start time in HH:MM (24-hour) local race time.
-            Null if the race is not yet in the matchcenter enrichment window.
+            Null if the race is not yet in the matchcenter enrichment window
+            or is a cyclocross race.
           pattern: "^[0-2]\\d:[0-5]\\d$"
           examples: ["12:05"]
         time_end:
           type: ["string", "null"]
           description: >
             Scheduled finish time in HH:MM (24-hour) local race time.
-            Null if the race is not yet in the matchcenter enrichment window.
+            Null if the race is not yet in the matchcenter enrichment window
+            or is a cyclocross race.
           pattern: "^[0-2]\\d:[0-5]\\d$"
           examples: ["16:30"]
         distance:
           type: ["number", "null"]
           description: >
             Race distance in kilometres.
-            Null if the race is not yet in the matchcenter enrichment window.
+            Null if the race is not yet in the matchcenter enrichment window
+            or is a cyclocross race.
           examples: [176.2]
         location_start:
           type: ["string", "null"]
           description: >
             Name of the start town/city.
-            Null if the race is not yet in the matchcenter enrichment window.
+            Null if the race is not yet in the matchcenter enrichment window
+            or is a cyclocross race.
           examples: ["Eibar"]
         location_end:
           type: ["string", "null"]
           description: >
             Name of the finish town/city.
-            Null if the race is not yet in the matchcenter enrichment window.
+            Null if the race is not yet in the matchcenter enrichment window
+            or is a cyclocross race.
           examples: ["Eibar"]
         stage_info:
           type: ["string", "null"]
           description: >
             Human-readable stage label for multi-stage races, reflecting the
-            currently active stage. Null for single-stage races or when
-            matchcenter enrichment is unavailable.
+            currently active stage. Null for single-stage races, cyclocross
+            races, or when matchcenter enrichment is unavailable.
           examples: ["Stage 5 of 6"]
         startlist_status:
           type: string
@@ -141,9 +168,11 @@ components:
         matched_riders:
           type: array
           description: >
-            Watched riders confirmed in the startlist.
-            Empty array when startlist_status is not "matched".
+            Watched riders confirmed in the startlist, in watchlist order and
+            original watchlist spelling (matching is normalized for case,
+            diacritics, punctuation and name order). Empty array when
+            startlist_status is not "matched".
           items:
             type: string
-            description: Rider full name in "firstName lastName" format.
+            description: Rider full name in watchlist spelling.
           examples: [["Paul Seixas"]]

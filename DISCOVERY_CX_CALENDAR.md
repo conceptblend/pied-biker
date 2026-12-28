@@ -1,5 +1,7 @@
 # Discovery: UCI Cyclocross Calendar Source (CDM + CM)
 
+> **Implementation note (2026-12-28):** Cyclocross24's calendar was adopted as the CX calendar source and is wired into the merged next-race pipeline; see `LADRs/11-cyclocross-support.md`. The rest of this document is retained as discovery notes.
+
 Date: 2026-12-28 · Branch: `spike/cx-calendar` · Scope: read-only source discovery (no production code changes)
 
 ## Recommendation

@@ -55,6 +55,7 @@
 - [x] `LADRs/08-report-next-race-with-status.md`
 - [x] `LADRs/09-race-calendar-baseline-matchcenter-enrichment.md`
 - [x] `LADRs/10-typescript-node-runtime.md`
+- [x] `LADRs/11-cyclocross-support.md`
 
 ---
 
@@ -65,3 +66,16 @@
 - [x] Runtime: GitHub Action updated to Node 24 (`actions/setup-node@v4`, npm cache, `npm ci`, build, test, `node dist/src/main.js`)
 - [x] Docs: `README.md`, `REQUIREMENTS.md`, `AGENTS.md`, `TASKS.md` updated for the TypeScript/Node runtime
 - [x] Cleanup: legacy shell scripts (`fetch_races.sh`, `fetch_startlist.sh`, `find_next_race.sh`, `test.sh`) removed
+
+---
+
+## Phase 4 — Cyclocross support (CDM + CM)
+
+- [x] `src/types.ts` — added `Discipline` (`"road" | "cyclocross"`), `classification`, and `source_id` to `Race`; added `discipline`/`classification` to `OutputRace`; road uses `classification: null`
+- [x] `src/cyclocross.ts` — `parseCxCalendarPage(html, today)` parses Cyclocross24 `/calendar/` rows filtered to upcoming non-cancelled `CDM`/`CM`, with slug race URL, classification, and Men Elite `source_id`
+- [x] `src/pdf.ts` + `src/cx-startlist.ts` — zero-dependency positioned-text PDF reader and official ChronoRace startlist parser: `extractStartlistPdfUrl` (Start List section link or null) and `parseCxParticipantsPdf` (Men Elite only, substitutes `S-` excluded)
+- [x] `src/names.ts` — normalized `normalizeRiderName` + `matchRiders` shared by road and CX; order/case/diacritic/punctuation-insensitive, preserves watchlist order/spelling
+- [x] `src/fetch.ts` — added `fetchBytes(url)` with the same timeout/network/non-2xx error semantics as `fetchText`
+- [x] `src/main.ts` — fetches road + CX calendars, merges/sorts by date, selects next race across both disciplines; road startlist via Domestique, CX startlist via Cyclocross24 Men Elite race page + official PDF; missing `source_id`/PDF link → `unavailable`; failures propagate
+- [x] `test/` — offline fixtures for CX calendar, race pages, World Cup and World Championships PDFs; tests for calendar/PDF/name normalization, `fetchBytes`, merged selection, normalized matching through main, unavailable paths, and error propagation
+- [x] Docs: `LADRs/11-cyclocross-support.md`, `README.md`, `REQUIREMENTS.md`, `TASKS.md`, `openapi.yaml`, `output.json.example`, discovery notes updated for CX support

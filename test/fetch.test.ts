@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import { afterEach, mock, test } from "node:test";
 import assert from "node:assert/strict";
-import { fetchText } from "../src/fetch.js";
+import { fetchBytes, fetchText } from "../src/fetch.js";
 
 afterEach(() => {
   mock.restoreAll();
@@ -52,5 +52,58 @@ test("fetchText wraps network failures in a clear error", async () => {
   await assert.rejects(
     fetchText("https://example.test/down"),
     new Error("GET https://example.test/down failed: fetch failed"),
+  );
+});
+
+test("fetchBytes returns response bytes on 200", async () => {
+  let requestedUrl: string | undefined;
+  let requestedSignal: AbortSignal | null | undefined;
+  const body = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x00, 0xff]);
+
+  mock.method(
+    globalThis,
+    "fetch",
+    async (input: string | URL | Request, init?: RequestInit) => {
+      requestedUrl = String(input);
+      requestedSignal = init?.signal ?? undefined;
+      return new Response(body, {
+        status: 200,
+        headers: { "content-type": "application/pdf" },
+      });
+    },
+  );
+
+  const bytes = await fetchBytes("https://example.test/file.pdf");
+
+  assert.ok(bytes instanceof Uint8Array);
+  assert.deepEqual(Array.from(bytes), Array.from(body));
+  assert.equal(requestedUrl, "https://example.test/file.pdf");
+  assert.ok(requestedSignal instanceof AbortSignal);
+});
+
+test("fetchBytes throws with status details on non-2xx responses", async () => {
+  mock.method(
+    globalThis,
+    "fetch",
+    async () =>
+      new Response("nope", { status: 404, statusText: "Not Found" }),
+  );
+
+  await assert.rejects(
+    fetchBytes("https://example.test/missing.pdf"),
+    new Error(
+      "GET https://example.test/missing.pdf failed: 404 Not Found",
+    ),
+  );
+});
+
+test("fetchBytes wraps network failures in a clear error", async () => {
+  mock.method(globalThis, "fetch", async () => {
+    throw new TypeError("fetch failed");
+  });
+
+  await assert.rejects(
+    fetchBytes("https://example.test/down.pdf"),
+    new Error("GET https://example.test/down.pdf failed: fetch failed"),
   );
 });

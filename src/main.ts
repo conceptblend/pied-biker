@@ -3,16 +3,25 @@ import { readFile as fsReadFile, writeFile as fsWriteFile } from "node:fs/promis
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildOutput, buildOutputRace } from "./build.js";
+import { extractStartlistPdfUrl, parseCxParticipantsPdf } from "./cx-startlist.js";
+import { parseCxCalendarPage } from "./cyclocross.js";
 import { extractEmbeddedJson, parseRacesPage, parseStartlist } from "./domestique.js";
-import { fetchText as defaultFetchText } from "./fetch.js";
+import { fetchBytes as defaultFetchBytes, fetchText as defaultFetchText } from "./fetch.js";
 import { isDebug, log } from "./log.js";
+import { matchRiders } from "./names.js";
 import { selectNextDate } from "./select.js";
-import type { Output, OutputRace, StartlistStatus } from "./types.js";
+import type { Output, OutputRace, Race, StartlistStatus } from "./types.js";
 
 export const RACES_URL = "https://www.domestiquecycling.com/en/cycling-races/";
+export const CX_CALENDAR_URL = "https://cyclocross24.com/calendar/";
+
+export function cxRacePageUrl(sourceId: string): string {
+  return `https://cyclocross24.com/race/${sourceId}/`;
+}
 
 export interface RunDeps {
   fetchText: (url: string) => Promise<string>;
+  fetchBytes: (url: string) => Promise<Uint8Array>;
   readFile: (path: string) => Promise<string>;
   writeFile: (path: string, content: string) => Promise<void>;
   rootDir: string;
@@ -52,8 +61,59 @@ function loadWatchlist(content: string): string[] {
     .filter((line) => line.trim() !== "");
 }
 
+async function fetchStartlist(
+  race: Race,
+  fetchText: RunDeps["fetchText"],
+  fetchBytes: RunDeps["fetchBytes"],
+): Promise<string[]> {
+  if (race.discipline === "cyclocross") {
+    if (race.source_id === null || race.source_id === "") {
+      log(
+        "fetch_startlist",
+        `CX race ${race.title} has no source_id; startlist unavailable`,
+      );
+      console.warn(
+        `Warning: ${race.title} (${race.date}) has no Men Elite source_id; startlist unavailable.`,
+      );
+      return [];
+    }
+
+    const racePageUrl = cxRacePageUrl(race.source_id);
+    log("fetch_startlist", `Fetching CX race page. url=${racePageUrl}`);
+    const racePageHtml = await fetchText(racePageUrl);
+    log("fetch_startlist", `HTML fetched. size=${racePageHtml.length} bytes`);
+
+    const pdfUrl = extractStartlistPdfUrl(racePageHtml);
+    if (pdfUrl === null) {
+      log(
+        "fetch_startlist",
+        `No CX startlist PDF link published for ${race.title}`,
+      );
+      return [];
+    }
+
+    log("fetch_startlist", `Fetching CX startlist PDF. url=${pdfUrl}`);
+    const pdfBytes = await fetchBytes(pdfUrl);
+    log("fetch_startlist", `PDF fetched. size=${pdfBytes.length} bytes`);
+
+    const riders = parseCxParticipantsPdf(pdfBytes);
+    log("fetch_startlist", `Riders found: ${riders.length}`);
+    return riders;
+  }
+
+  const startlistUrl = `${race.edition_url}startlist/`;
+  log("fetch_startlist", `Fetching startlist. url=${startlistUrl}`);
+  const startlistHtml = await fetchText(startlistUrl);
+  log("fetch_startlist", `HTML fetched. size=${startlistHtml.length} bytes`);
+
+  const riders = parseStartlist(startlistHtml);
+  log("fetch_startlist", `Riders found: ${riders.length}`);
+  return riders;
+}
+
 export async function run(overrides: Partial<RunDeps> = {}): Promise<Output> {
   const fetchText = overrides.fetchText ?? defaultFetchText;
+  const fetchBytes = overrides.fetchBytes ?? defaultFetchBytes;
   const readFile = overrides.readFile ?? ((path: string) => fsReadFile(path, "utf8"));
   const writeFile =
     overrides.writeFile ?? ((path: string, content: string) => fsWriteFile(path, content, "utf8"));
@@ -76,8 +136,25 @@ export async function run(overrides: Partial<RunDeps> = {}): Promise<Output> {
     await dumpDebugData(racesHtml, rootDir, writeFile);
   }
 
-  const races = parseRacesPage(racesHtml);
-  log("fetch_races", `Parsed ${races.length} upcoming/ongoing UWT races`);
+  const roadRaces = parseRacesPage(racesHtml);
+  log("fetch_races", `Parsed ${roadRaces.length} upcoming/ongoing UWT races`);
+
+  log("fetch_cx", `Fetching CX calendar. today=${today} url=${CX_CALENDAR_URL}`);
+  const cxHtml = await fetchText(CX_CALENDAR_URL);
+  log("fetch_cx", `HTML fetched. size=${cxHtml.length} bytes`);
+  const cxRaces = parseCxCalendarPage(cxHtml, today);
+  log("fetch_cx", `Parsed ${cxRaces.length} upcoming CDM/CM CX races`);
+
+  const races = [...roadRaces, ...cxRaces].sort((a, b) => {
+    if (a.date !== b.date) {
+      return a.date < b.date ? -1 : 1;
+    }
+    return 0;
+  });
+  log(
+    "find_next_race",
+    `Merged races. total=${races.length} road=${roadRaces.length} cyclocross=${cxRaces.length}`,
+  );
 
   if (races.length === 0) {
     const empty = buildOutput(generatedAt, null, []);
@@ -95,22 +172,18 @@ export async function run(overrides: Partial<RunDeps> = {}): Promise<Output> {
 
   const outputRaces: OutputRace[] = [];
   for (const race of racesOnDate) {
-    const startlistUrl = `${race.edition_url}startlist/`;
-    log("find_next_race", `Processing race: ${race.title} (${race.date}) url=${race.edition_url}`);
-    log("fetch_startlist", `Fetching startlist. url=${startlistUrl}`);
-    const startlistHtml = await fetchText(startlistUrl);
-    log("fetch_startlist", `HTML fetched. size=${startlistHtml.length} bytes`);
-
-    const startlist = parseStartlist(startlistHtml);
-    log("fetch_startlist", `Riders found: ${startlist.length}`);
+    log(
+      "find_next_race",
+      `Processing race: ${race.title} (${race.date}) discipline=${race.discipline} url=${race.edition_url}`,
+    );
+    const startlist = await fetchStartlist(race, fetchText, fetchBytes);
 
     let status: StartlistStatus;
     let matchedRiders: string[] = [];
     if (startlist.length === 0) {
       status = "unavailable";
     } else {
-      const startlistSet = new Set(startlist);
-      matchedRiders = watchlist.filter((rider) => startlistSet.has(rider));
+      matchedRiders = matchRiders(watchlist, startlist);
       status = matchedRiders.length > 0 ? "matched" : "no_match";
     }
 
