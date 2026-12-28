@@ -55,6 +55,13 @@ Edition URL comes directly from `race_calendar`, so no slug derivation is needed
 7. Set `startlist_status` to `"matched"`, `"no_match"`, or `"unavailable"`.
 8. Write `output.json`.
 
+### Error semantics
+- Network failures, non-2xx HTTP responses, and missing expected embedded markers
+  (`race_calendar`, `matchcenter`, or the `edition_data` marker) fail the run
+  loudly with a non-zero exit.
+- `"unavailable"` only means the edition page loaded successfully but no
+  startlist has been published yet (missing/empty `startList`).
+
 ---
 
 ## Output
@@ -106,10 +113,12 @@ When no upcoming races are found:
 - **Trigger**: Daily cron (`0 18 * * *` — 18:00 UTC) and `workflow_dispatch`.
 - **Steps**:
   1. Checkout repo.
-  2. Install `jq`.
-  3. Run `find_next_race.sh`.
-  4. Deploy `output.json` to `gh-pages` via `peaceiris/actions-gh-pages`.
-- **Runtime**: bash, `curl`, `jq`. No Node, Python, or Playwright.
+  2. Set up Node 24 with npm cache (`actions/setup-node@v4`).
+  3. `npm ci`.
+  4. `npm run build` and `npm test`.
+  5. Run `node dist/src/main.js` (writes `output.json`).
+  6. Deploy `output.json` to `gh-pages` via `peaceiris/actions-gh-pages`.
+- **Runtime**: Node 24 + TypeScript compiled with `tsc`; zero runtime dependencies and no `jq`/`curl` requirement. Dev-only dependencies: `typescript` and `@types/node`, with a committed `package-lock.json`. Tests run offline via built-in `node:test` against fixtures in `test/fixtures/`.
 
 ---
 
