@@ -3,54 +3,69 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { buildOutputRace } from "../src/build.js";
-import { parseCxCalendarPage } from "../src/cyclocross.js";
+import {
+  findUciWorldsHubUrl,
+  generateWorldsStartlistPdfUrls,
+  parseUciScheduleDate,
+  parseUciWorldsDetailPage,
+  parseUciWorldsHubPage,
+  parseWorldCupCalendarPage,
+  uciWorldsTargetYear,
+} from "../src/cyclocross.js";
 
-const calendarHtml = readFileSync(
-  new URL("../../test/fixtures/cx-calendar.html", import.meta.url),
-  "utf8",
-);
+const fixture = (name: string): string =>
+  readFileSync(new URL(`../../test/fixtures/${name}`, import.meta.url), "utf8");
 
-test("parseCxCalendarPage parses upcoming CDM/CM rows from the fixture and sorts by date", () => {
-  const races = parseCxCalendarPage(calendarHtml, "2026-12-28");
+const calendarHtml = fixture("cx-world-cup-calendar.html");
+const disciplineHtml = fixture("uci-cx-discipline.html");
+const hubHtml = fixture("uci-worlds-hub.html");
+const detailHtml = fixture("uci-worlds-detail.html");
 
-  assert.equal(races.length, 3);
+test("parseWorldCupCalendarPage parses upcoming CDM cards from the fixture and sorts by date", () => {
+  const races = parseWorldCupCalendarPage(calendarHtml, "2026-12-28");
+
   assert.deepEqual(
     races.map((race) => race.date),
-    ["2026-12-29", "2027-01-03", "2027-01-31"],
+    [
+      "2026-12-29",
+      "2027-01-03",
+      "2027-01-17",
+      "2027-01-23",
+      "2027-01-24",
+    ],
   );
   assert.deepEqual(
     races.map((race) => race.title),
     [
       "UCI World Cup Besançon",
       "UCI World Cup Zonhoven",
-      "UCI World Championships Oostende",
+      "UCI World Cup Benidorm",
+      "UCI World Cup Hamme",
+      "UCI World Cup Hoogerheide",
     ],
   );
   assert.deepEqual(
-    races.map((race) => race.classification),
-    ["CDM", "CDM", "CM"],
-  );
-  assert.deepEqual(
-    races.map((race) => race.source_id),
-    ["18705", "18731", "18829"],
-  );
-  assert.deepEqual(
     races.map((race) => race.country),
-    ["France", "Belgium", "Belgium"],
+    ["France", "Belgium", "Spain", "Belgium", "Netherlands"],
   );
   assert.deepEqual(
     races.map((race) => race.edition_url),
     [
-      "https://cyclocross24.com/race/besancon/",
-      "https://cyclocross24.com/race/zonhoven/",
-      "https://cyclocross24.com/race/world-championships/",
+      "https://www.ucicyclocrossworldcup.com/en/calendar/2026-2027/besancon-2",
+      "https://www.ucicyclocrossworldcup.com/en/calendar/2026-2027/zonhoven-4",
+      "https://www.ucicyclocrossworldcup.com/en/calendar/2026-2027/benidorm-4",
+      "https://www.ucicyclocrossworldcup.com/en/calendar/2026-2027/hamme",
+      "https://www.ucicyclocrossworldcup.com/en/calendar/2026-2027/hoogerheide-6",
     ],
   );
+  assert.ok(races.every((race) => race.classification === "CDM"));
+  assert.ok(races.every((race) => race.source_id === null));
 
   assert.deepEqual(races[0], {
     date: "2026-12-29",
     title: "UCI World Cup Besançon",
-    edition_url: "https://cyclocross24.com/race/besancon/",
+    edition_url:
+      "https://www.ucicyclocrossworldcup.com/en/calendar/2026-2027/besancon-2",
     country: "France",
     time_start: null,
     time_end: null,
@@ -63,136 +78,277 @@ test("parseCxCalendarPage parses upcoming CDM/CM rows from the fixture and sorts
     state: "upcoming",
     discipline: "cyclocross",
     classification: "CDM",
-    source_id: "18705",
+    source_id: null,
   });
 });
 
-test("parseCxCalendarPage excludes non-CDM/CM, cancelled, and past rows", () => {
-  const races = parseCxCalendarPage(calendarHtml, "2026-12-28");
-  const titles = races.map((race) => race.title);
+test("parseWorldCupCalendarPage excludes past rounds and uses strict date > today filtering", () => {
+  const races = parseWorldCupCalendarPage(calendarHtml, "2026-12-30");
+  assert.deepEqual(
+    races.map((race) => race.date),
+    ["2027-01-03", "2027-01-17", "2027-01-23", "2027-01-24"],
+  );
+  assert.ok(!races.some((race) => race.title === "UCI World Cup Namur"));
+  assert.ok(!races.some((race) => race.title === "UCI World Cup Besançon"));
 
-  // C1/C2/CN/CC rows (future and past) are excluded.
-  assert.ok(!titles.includes("Superprestige Diegem"));
-  assert.ok(!titles.includes("Grand Prix du Nouvel An Pétange"));
-  assert.ok(!titles.includes("Belgian National Championships Bilzen"));
-  // Past CDM and CC rows are excluded.
-  assert.ok(!titles.includes("UCI World Cup Namur"));
-  assert.ok(!titles.includes("UEC European Championships Zeddam"));
-});
-
-test("parseCxCalendarPage uses strict date > today filtering", () => {
-  const onRaceDay = parseCxCalendarPage(calendarHtml, "2026-12-29");
+  const onRaceDay = parseWorldCupCalendarPage(calendarHtml, "2027-01-03");
   assert.deepEqual(
     onRaceDay.map((race) => race.date),
-    ["2027-01-03", "2027-01-31"],
+    ["2027-01-17", "2027-01-23", "2027-01-24"],
   );
 
-  const afterAll = parseCxCalendarPage(calendarHtml, "2027-01-31");
-  assert.deepEqual(afterAll, []);
+  assert.deepEqual(parseWorldCupCalendarPage(calendarHtml, "2027-01-24"), []);
 });
 
-test("parseCxCalendarPage handles double quotes, multiline attributes, entities, and slug URLs", () => {
-  const html = `
-    <ul>
-      <li
-        class="cx-cal-row"
-        data-race-class="CDM"
-        data-race-country="BE"
-      >
-        <time datetime="2027-02-02">Tue 02 Feb</time>
-        <img class="flag bs16" alt="Belgium" src="/images/flag/Belgium.png">
-        <a href="https://cyclocross24.com/race/test-cup/">
-          <div class="cx-cal-truncate">UCI World Cup &quot;Test&quot; &amp; Caf&#233;</div>
-        </a>
-        <div class="cx-cal-class">CDM</div>
-        <div class="cx-cal-winner" data-race="20001"></div>
-      </li>
-      <li class="cx-cal-row" data-race-class="CDM" data-race-country="BE">
-        <time datetime="2027-02-03">Wed 03 Feb</time>
-        <img class="flag bs16" alt="Belgium" src="/images/flag/Belgium.png">
-        <a href="race/no-scheme/"><div class="cx-cal-truncate">No Scheme Cross</div></a>
-        <div class="cx-cal-winner"></div>
-      </li>
-    </ul>
-  `;
+test("parseWorldCupCalendarPage dedupes by race URL and decodes entities/query strings", () => {
+  const card = (date: string, location: string): string => `
+    <div class="competition-block">
+      <div class="competition-block-left">
+        <p class="competition-block-date">${date}</p>
+        <div class="competition-block-location">
+          <img class="flag" src="/flag.jpg" alt="France">
+          <p>${location}</p>
+        </div>
+      </div>
+      <div class="competition-block-right">
+        <a class="dark-link" href="/en/calendar/2026-2027/besancon-2?utm=1&amp;x=2">More info</a>
+      </div>
+    </div>`;
+  const html = `${card("02/02/27", "Besan&ccedil;on")}${card("03/02/27", "Ignored Duplicate")}`;
 
-  const races = parseCxCalendarPage(html, "2026-12-28");
-  assert.equal(races.length, 2);
-  assert.equal(races[0].title, 'UCI World Cup "Test" & Café');
-  assert.equal(races[0].edition_url, "https://cyclocross24.com/race/test-cup/");
-  assert.equal(races[0].source_id, "20001");
-  assert.equal(races[1].edition_url, "https://cyclocross24.com/race/no-scheme/");
-  assert.equal(races[1].source_id, null);
+  const races = parseWorldCupCalendarPage(html, "2026-12-28");
+  assert.equal(races.length, 1);
+  assert.equal(races[0].date, "2027-02-02");
+  assert.equal(races[0].title, "UCI World Cup Besançon");
+  assert.equal(
+    races[0].edition_url,
+    "https://www.ucicyclocrossworldcup.com/en/calendar/2026-2027/besancon-2",
+  );
+  assert.equal(races[0].country, "France");
 });
 
-test("parseCxCalendarPage excludes cancelled CDM/CM rows", () => {
-  const makeRow = (title: string, extraClass = "", extra = ""): string => `
-    <li class='cx-cal-row' data-race-class='CDM' data-race-country='FR'>
-      <time datetime='2027-02-04'>Thu 04 Feb</time>
-      <img class='flag bs16' alt='France' src='/images/flag/France.png'>
-      <a href='/race/cancelled-test/'><div class='cx-cal-truncate'>${title}</div></a>
-      <div class='cx-cal-race ${extraClass}'></div>
-      <div class='cx-cal-winner' data-race='1'>${extra}</div>
-    </li>
-  `;
-
-  const html = `<ul>
-    ${makeRow("Linethrough Cross", "linethrough")}
-    ${makeRow("Cancel Div Cross", "", "<div class='cx-cal-cancel'>Cancelled</div>")}
-    ${makeRow("Text Cancelled Cross", "", "<span>Cancelled</span>")}
-    <li class='cx-cal-row' data-race-class='CM' data-race-country='BE'>
-      <time datetime='2027-02-05'>Fri 05 Feb</time>
-      <img class='flag bs16' alt='Belgium' src='/images/flag/Belgium.png'>
-      <a href='/race/valid-championships/'><div class='cx-cal-truncate'>Valid Championships</div></a>
-      <div class='cx-cal-winner' data-race='2'></div>
-    </li>
-  </ul>`;
-
-  const races = parseCxCalendarPage(html, "2026-12-28");
+test("parseWorldCupCalendarPage ignores malformed cards and returns empty when none match", () => {
+  assert.deepEqual(parseWorldCupCalendarPage("", "2026-12-28"), []);
   assert.deepEqual(
-    races.map((race) => race.title),
-    ["Valid Championships"],
-  );
-  assert.equal(races[0].classification, "CM");
-});
-
-test("parseCxCalendarPage falls back to data-race-country when flag alt is missing", () => {
-  const html = `
-    <li class='cx-cal-row' data-race-class='CDM' data-race-country='CZ'>
-      <time datetime='2027-03-01'>Mon 01 Mar</time>
-      <img class='flag bs16' alt='' src='/images/flag/Czech.png'>
-      <a href='/race/czech-cup/'><div class='cx-cal-truncate'>UCI World Cup Czechia</div></a>
-      <div class='cx-cal-winner' data-race='3'></div>
-    </li>
-    <li class='cx-cal-row' data-race-class='CDM' data-race-country='US'>
-      <time datetime='2027-03-02'>Tue 02 Mar</time>
-      <a href='/race/us-cup/'><div class='cx-cal-truncate'>UCI World Cup USA</div></a>
-      <div class='cx-cal-winner' data-race='4'></div>
-    </li>
-  `;
-
-  const races = parseCxCalendarPage(html, "2026-12-28");
-  assert.deepEqual(
-    races.map((race) => race.country),
-    ["Czech Republic", "United States"],
+    parseWorldCupCalendarPage(
+      `<div class="competition-block"><p class="competition-block-date">bad/date</p></div>`,
+      "2026-12-28",
+    ),
+    [],
   );
 });
 
-test("parseCxCalendarPage ignores header rows and returns empty array when no races match", () => {
-  const headerOnly = `
-    <li class='cx-cal-row cx-cal-head titlebar d-none d-lg-grid' aria-hidden='true'>
-      <div>Date</div><div>Race</div>
-    </li>
-  `;
-  assert.deepEqual(parseCxCalendarPage(headerOnly, "2026-12-28"), []);
-  assert.deepEqual(parseCxCalendarPage("", "2026-12-28"), []);
+test("uciWorldsTargetYear picks the upcoming championships year", () => {
+  assert.equal(uciWorldsTargetYear("2026-12-30"), 2027);
+  assert.equal(uciWorldsTargetYear("2027-01-15"), 2027);
+  assert.equal(uciWorldsTargetYear("2027-02-28"), 2027);
+  assert.equal(uciWorldsTargetYear("2027-03-01"), 2028);
+  assert.equal(uciWorldsTargetYear("2026-01-05"), 2026);
+  assert.throws(() => uciWorldsTargetYear("not-a-date"), /Invalid date/);
 });
 
-test("buildOutputRace keeps the cyclocross24 race URL without appending startlist/", () => {
-  const races = parseCxCalendarPage(calendarHtml, "2026-12-28");
+test("findUciWorldsHubUrl selects the target year and ignores other hubs/masters", () => {
+  assert.equal(
+    findUciWorldsHubUrl(disciplineHtml, 2027),
+    "https://www.uci.org/competition-hub/2027-uci-cyclo-cross-world-championships/5VLL2BRMbgM6HA3KRXUSyL",
+  );
+  assert.equal(
+    findUciWorldsHubUrl(disciplineHtml, 2026),
+    "https://www.uci.org/competition-hub/2026-uci-cyclo-cross-world-championships/2iE1mPmxz9lnDXjHayoAwn",
+  );
+  assert.equal(findUciWorldsHubUrl(disciplineHtml, 2025), null);
+  assert.equal(findUciWorldsHubUrl(disciplineHtml, 2028), null);
+  assert.equal(findUciWorldsHubUrl("", 2027), null);
+});
+
+test("parseUciWorldsHubPage extracts the details link and host city", () => {
+  assert.deepEqual(parseUciWorldsHubPage(hubHtml), {
+    detailsUrl: "https://www.uci.org/competition-details/2027/CRO/74371",
+    city: "Ostend",
+  });
+
+  const withoutDescription = `<script>var x = "/competition-details/2027/CRO/74371";</script>`;
+  assert.deepEqual(parseUciWorldsHubPage(withoutDescription), {
+    detailsUrl: "https://www.uci.org/competition-details/2027/CRO/74371",
+    city: null,
+  });
+
+  assert.throws(
+    () => parseUciWorldsHubPage("<html><head></head></html>"),
+    /competition-details link not found/,
+  );
+});
+
+test("parseUciWorldsDetailPage extracts the CM Race and startlist candidates", () => {
+  const detailsUrl = "https://www.uci.org/competition-details/2027/CRO/74371";
+  const race = parseUciWorldsDetailPage(detailHtml, {
+    detailsUrl,
+    city: "Ostend",
+  });
+
+  const candidates = race.startlist_pdf_urls ?? [];
+  assert.equal(
+    candidates[0],
+    "https://chronorace.blob.core.windows.net/webresources/20270129_cro/ost_cro_me_31_startlist.pdf",
+  );
+  assert.ok(
+    candidates.includes(
+      "https://chronorace.blob.core.windows.net/webresources/20270129_cro/wel_cro_me_31_startlist.pdf",
+    ),
+  );
+  assert.ok(
+    candidates.includes(
+      "https://chronorace.blob.core.windows.net/webresources/20270129_cro/oos_cro_me_31_startlist.pdf",
+    ),
+  );
+  assert.ok(
+    candidates.includes(
+      "https://chronorace.blob.core.windows.net/webresources/20270129_cro/ost_cro_entries.pdf",
+    ),
+  );
+  assert.equal(new Set(candidates).size, candidates.length);
+
+  const { startlist_pdf_urls, ...rest } = race;
+  assert.deepEqual(rest, {
+    date: "2027-01-31",
+    title: "2027 UCI Cyclo-cross World Championships",
+    edition_url: detailsUrl,
+    country: "Belgium",
+    time_start: null,
+    time_end: null,
+    distance: null,
+    location_start: null,
+    location_end: null,
+    stage_type: null,
+    stage_number: null,
+    total_stages: null,
+    state: "upcoming",
+    discipline: "cyclocross",
+    classification: "CM",
+    source_id: null,
+  });
+});
+
+test("generateWorldsStartlistPdfUrls generates verified 2026 Hulst and expected 2027 Ostend candidates", () => {
+  const hulst = generateWorldsStartlistPdfUrls({
+    eventStartDate: "2026-01-30",
+    city: "Hulst",
+    venue: "Hulst",
+  });
+  assert.ok(
+    hulst.includes(
+      "https://chronorace.blob.core.windows.net/webresources/20260130_cro/hul_cro_me_31_startlist.pdf",
+    ),
+  );
+  assert.ok(
+    hulst.includes(
+      "https://chronorace.blob.core.windows.net/webresources/20260130_cro/hul_cro_entries.pdf",
+    ),
+  );
+  // City and venue are the same place, so each filename is generated once.
+  assert.equal(hulst.length, 3);
+
+  const ostend = generateWorldsStartlistPdfUrls({
+    eventStartDate: "2027-01-29",
+    city: "Ostend",
+    venue: "Wellington Racecourse",
+  });
+  for (const code of ["ost", "wel", "oos"]) {
+    for (const filename of [
+      "me_31_startlist.pdf",
+      "me_startlist.pdf",
+      "entries.pdf",
+    ]) {
+      assert.ok(
+        ostend.includes(
+          `https://chronorace.blob.core.windows.net/webresources/20270129_cro/${code}_cro_${filename}`,
+        ),
+      );
+    }
+  }
+  assert.equal(ostend.length, 9);
+  assert.equal(new Set(ostend).size, ostend.length);
+  assert.throws(
+    () => generateWorldsStartlistPdfUrls({ eventStartDate: "2027-1-29" }),
+    /Invalid World Championships start date/,
+  );
+});
+
+test("parseUciScheduleDate parses English schedule dates robustly", () => {
+  assert.equal(parseUciScheduleDate("31 Jan 2027"), "2027-01-31");
+  assert.equal(parseUciScheduleDate(" 1  September  2027 "), "2027-09-01");
+  assert.equal(parseUciScheduleDate("29 Jan 2027"), "2027-01-29");
+  assert.throws(() => parseUciScheduleDate("31 Foo 2027"), /Invalid UCI schedule date/);
+  assert.throws(() => parseUciScheduleDate("31 Feb 2027"), /Invalid UCI schedule date/);
+  assert.throws(() => parseUciScheduleDate("2027-01-31"), /Invalid UCI schedule date/);
+});
+
+test("parseUciWorldsDetailPage throws on missing/malformed detail data", () => {
+  const options = {
+    detailsUrl: "https://www.uci.org/competition-details/2027/CRO/74371",
+    city: "Ostend",
+  };
+  assert.throws(
+    () => parseUciWorldsDetailPage("<div>no module</div>", options),
+    /CompetitionDetailsModule/,
+  );
+  assert.throws(
+    () =>
+      parseUciWorldsDetailPage(
+        '<div data-component="CompetitionDetailsModule" data-props="{&quot;bad&quot;"></div>',
+        options,
+      ),
+    /invalid CompetitionDetailsModule JSON/,
+  );
+
+  const encodeProps = (value: unknown): string =>
+    JSON.stringify(value)
+      .replace(/&/g, "&amp;")
+      .replace(/"/g, "&quot;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+  const makeHtml = (props: unknown): string =>
+    `<div data-component="CompetitionDetailsModule" data-props="${encodeProps(props)}"></div>`;
+
+  assert.throws(
+    () =>
+      parseUciWorldsDetailPage(
+        makeHtml({
+          competitionDetails: { name: "2027 Worlds", country: "Belgium" },
+          schedule: { items: [] },
+        }),
+        options,
+      ),
+    /schedule is empty/,
+  );
+  assert.throws(
+    () =>
+      parseUciWorldsDetailPage(
+        makeHtml({
+          competitionDetails: { name: "2027 Worlds", country: "Belgium" },
+          schedule: {
+            items: [
+              {
+                date: "29 Jan 2027",
+                races: [{ raceName: "Women Elite", category: "Women Elite" }],
+              },
+            ],
+          },
+        }),
+        options,
+      ),
+    /Men Elite race not found/,
+  );
+});
+
+test("buildOutputRace keeps the official CX race URL without appending startlist/", () => {
+  const races = parseWorldCupCalendarPage(calendarHtml, "2026-12-28");
   const output = buildOutputRace(races[0], "unavailable", []);
 
-  assert.equal(output.url, "https://cyclocross24.com/race/besancon/");
+  assert.equal(
+    output.url,
+    "https://www.ucicyclocrossworldcup.com/en/calendar/2026-2027/besancon-2",
+  );
   assert.ok(!output.url.endsWith("startlist/"));
   assert.equal(output.discipline, "cyclocross");
   assert.equal(output.classification, "CDM");

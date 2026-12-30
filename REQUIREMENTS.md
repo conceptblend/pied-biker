@@ -48,45 +48,51 @@ GET {edition_url}startlist/
 The startlist is embedded as `var edition_data = {...}` in the page HTML.
 Edition URL comes directly from `race_calendar`, so no slug derivation is needed.
 
-### Cyclocross: Cyclocross24 + official ChronoRace PDFs
+### Cyclocross: official UCI / UCI World Cup sources + official ChronoRace PDFs
 
-#### 1. Race calendar — Cyclocross24
+#### 1. World Cup (`CDM`) calendar — UCI World Cup site
 ```
-GET https://cyclocross24.com/calendar/
+GET https://www.ucicyclocrossworldcup.com/en/calendar
 ```
-Server-rendered HTML calendar covering the current CX season, including `CDM` (World Cup) and `CM` (World Championships).
-- Filter rows to `data-race-class` in `["CDM", "CM"]`, exclude cancelled rows, keep strictly `date > today` (Men Elite race day; World Championships `CM` row is dated on the Men Elite race day).
-- Map to `Race`: `discipline: "cyclocross"`, `classification: "CDM" | "CM"`, `source_id` = Men Elite numeric race ID (`data-race`, may be null), `edition_url` = Cyclocross24 race hub `https://cyclocross24.com/race/<slug>/`, `state: "upcoming"`.
+Server-rendered HTML `.competition-block` cards for the current World Cup season.
+- Parse date (`DD/MM/YY` in `.competition-block-date`), location, country (`img.flag[alt]`), and official race page URL (`/en/calendar/<season>/<slug>`); deduplicate by race URL, exclude cancelled cards, keep strictly `date > today`.
+- Map to `Race`: `title` = `UCI World Cup <location>`, `discipline: "cyclocross"`, `classification: "CDM"`, `edition_url` = official race page URL, `state: "upcoming"`, `source_id: null`.
 - CX races have no matchcenter enrichment: `time_start`, `time_end`, `distance`, `location_start`, `location_end`, `stage_type`, `stage_number`, `total_stages` are `null`.
 
-#### 2. Startlist — official ChronoRace PDF via Cyclocross24 race page
-For a selected CX race:
-1. If `source_id` is missing/null: warn and treat as `unavailable` (no fetch).
-2. Fetch `https://cyclocross24.com/race/{source_id}/` (Men Elite race page).
-3. Find the `.pdf` link in the page's `Start List` section. No link → startlist not published → `unavailable`.
-4. Fetch the PDF bytes and extract Men Elite rider names (`LAST First`) using the zero-dependency positioned-text PDF parser. Substitutes marked `S-` are excluded; multi-category PDFs (World Championships) are filtered to Men Elite.
-- Only official PDFs are used; third-party news startlist articles are not used.
+#### 2. World Championships (`CM`) calendar — UCI official pages
+Three requests when the target-year hub exists:
+1. Fetch `https://www.uci.org/discipline/cyclo-cross/27qDl3RfvZBNwx1GhqJTwj?tab=races-results`. Target year = current year in Jan/Feb, otherwise `year + 1`; find `/competition-hub/<targetYear>-uci-cyclo-cross-world-championships/<id>`. No link → no CM race this run (not an error).
+2. Fetch the hub page; extract the `/competition-details/<year>/CRO/<id>` URL and host city from `<meta name="description">` (nullable).
+3. Fetch the detail page; decode/parse the entity-encoded JSON in `<div data-component="CompetitionDetailsModule" data-props="...">`. Title = `competitionDetails.name`, country = `competitionDetails.country`, date = the schedule date of the `Men Elite` race (`D Mon YYYY` English abbreviations), first schedule item date = event start date. Include only if `date > today`.
+- Map to `Race`: `discipline: "cyclocross"`, `classification: "CM"`, `edition_url` = absolute UCI detail page URL, `state: "upcoming"`, `source_id: null`. Also store internal best-effort `startlist_pdf_urls` candidates (not output).
+
+#### 3. Startlist — official ChronoRace PDFs
+Only official PDFs are used; third-party news startlist articles are not used.
+- **World Cup (`CDM`)**: Fetch `race.edition_url` (official race page) and find the `Men Elite` Participants `.pdf` link in the programme section (never the Women Elite link). No link → `unavailable`. Fetch the PDF with `fetchBytes` and extract Men Elite rider names (`LAST First`) using the zero-dependency positioned-text PDF parser.
+- **World Championships (`CM`)**: `generateWorldsStartlistPdfUrls` builds best-effort official ChronoRace blob candidates from event start date/city/venue (`webresources/<YYYYMMDD>_cro/<code>_cro_me_31_startlist.pdf`, plus `me_startlist` and `entries` variants). Try candidates in order with `fetchBytesIfPresent` (returns `null` only on 404; other errors propagate); parse the first existing PDF with `parseCxParticipantsPdf`. All candidates 404 → `unavailable`.
+- Parsing excludes substitutes marked `S-`; multi-category PDFs (World Championships) are filtered to Men Elite.
 
 ---
 
 ## Processing logic
 
 1. Fetch the Domestique races page and parse road `race_calendar` + `matchcenter` (UWT upcoming/ongoing).
-2. Fetch the Cyclocross24 calendar and parse upcoming non-cancelled `CDM`/`CM` races.
-3. Merge road and CX races, sorted by date ascending (stable).
-4. If merged list is empty, write empty output (`race_date: null`, `races: []`).
-5. Select the next race date using the shared rules: an ongoing multi-stage road race wins (ADR 8/9), otherwise the earliest date `> today`.
-6. Collect all races on that date (road and/or CX).
-7. For each race, fetch its startlist according to discipline (Domestique edition page or Cyclocross24 race page → official PDF).
-8. Match the watchlist using shared normalized matching (`matchRiders`), preserving watchlist order/spelling; set `startlist_status` to `"matched"`, `"no_match"`, or `"unavailable"` (ADR 8).
-9. Write `output.json`.
+2. Fetch the official UCI World Cup calendar and parse upcoming `CDM` races.
+3. Fetch the UCI CX discipline page; if the target-year Worlds hub exists, fetch hub + detail pages and parse the upcoming `CM` race.
+4. Merge road and CX races, sorted by date ascending (stable).
+5. If merged list is empty, write empty output (`race_date: null`, `races: []`).
+6. Select the next race date using the shared rules: an ongoing multi-stage road race wins (ADR 8/9), otherwise the earliest date `> today`.
+7. Collect all races on that date (road and/or CX).
+8. For each race, fetch its startlist according to discipline (Domestique edition page, official World Cup race page → official PDF, or Worlds official ChronoRace PDF candidates).
+9. Match the watchlist using shared normalized matching (`matchRiders`), preserving watchlist order/spelling; set `startlist_status` to `"matched"`, `"no_match"`, or `"unavailable"` (ADR 8).
+10. Write `output.json`.
 
 ### Error semantics
 - Network failures, non-2xx HTTP responses, malformed embedded JSON, and a missing `race_calendar` marker fail the run loudly with a non-zero exit.
-- CX calendar fetch/parse failures also fail the run loudly.
-- CX race page fetch errors, PDF fetch errors, malformed PDFs, and unsupported ChronoRace PDF layouts fail the run loudly.
-- A missing `matchcenter` is tolerated: enrichment fields stay `null` (ADR 9).
-- `"unavailable"` means the race is known from the calendar and its startlist is not yet published: for road, the edition page loaded without `edition_data`/`startList`; for CX, no PDF link is present in the `Start List` section, the extracted startlist is empty, or the calendar row has no Men Elite `source_id` (warning logged).
+- CX calendar fetch/parse failures and UCI discipline/hub/detail fetch or structural parse failures also fail the run loudly.
+- CX race page fetch errors, PDF fetch errors (including non-404 errors on Worlds candidates), malformed PDFs, and unsupported ChronoRace PDF layouts fail the run loudly.
+- A missing `matchcenter` is tolerated: enrichment fields stay `null` (ADR 9). A missing UCI Worlds hub link for the target year is tolerated as "no CM race announced".
+- `"unavailable"` means the race is known from the calendar and its startlist is not yet published: for road, the edition page loaded without `edition_data`/`startList`; for CX, no Men Elite Participants PDF link on the World Cup race page, all Worlds ChronoRace candidate URLs return 404 (or no candidates), or the extracted startlist is empty.
 
 ---
 
@@ -122,13 +128,13 @@ For a selected CX race:
 }
 ```
 
-Cyclocross example (`url` is the Cyclocross24 race page, not a startlist suffix):
+Cyclocross example (`url` is the official World Cup race page for `CDM`, or the UCI competition detail page for `CM`; not a startlist suffix):
 
 ```json
 {
   "name": "UCI World Cup Besançon",
   "date": "2026-12-29",
-  "url": "https://cyclocross24.com/race/besancon/",
+  "url": "https://www.ucicyclocrossworldcup.com/en/calendar/2026-2027/besancon-2",
   "country": "France",
   "discipline": "cyclocross",
   "classification": "CDM",
@@ -143,7 +149,7 @@ Cyclocross example (`url` is the Cyclocross24 race page, not a startlist suffix)
 }
 ```
 
-`discipline` is `"road"` or `"cyclocross"`; `classification` is `"CDM"` or `"CM"` for CX and `null` for road. Road `url` is the Domestique startlist page; CX `url` is the Cyclocross24 race page.
+`discipline` is `"road"` or `"cyclocross"`; `classification` is `"CDM"` or `"CM"` for CX and `null` for road. Road `url` is the Domestique startlist page; CX `url` is the official World Cup race page (CDM) or UCI detail page (CM).
 `stage_info` is `null` for single-stage races, CX races, or when matchcenter has no entry for the race.
 Enrichment fields (`time_start`, `time_end`, `distance`, `location_start`, `location_end`, `stage_info`) are `null` when the race is not yet in the matchcenter window or is a cyclocross race.
 

@@ -18,7 +18,8 @@ export interface Race {
   state: string;                // "upcoming" | "ongoing" | ...
   discipline: Discipline;
   classification: string | null; // "CDM" | "CM" | null
-  source_id: string | null;      // CX: cyclocross24 Men Elite numeric race id; road: null
+  source_id: string | null;      // legacy CX numeric race id (official sources use null); road: null
+  startlist_pdf_urls?: string[]; // CX CM: official ChronoRace PDF candidate URLs tried in order; not output
 }
 
 export interface OutputRace {

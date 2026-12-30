@@ -144,11 +144,12 @@ test("buildOutputRace passes null enrichment fields through unchanged", () => {
   });
 });
 
-test("buildOutputRace keeps the cyclocross24 race URL for cyclocross races", () => {
+test("buildOutputRace keeps the official CX race URL for cyclocross races", () => {
   const race = makeRace({
     date: "2026-12-29",
     title: "UCI World Cup Besançon",
-    edition_url: "https://cyclocross24.com/race/besancon/",
+    edition_url:
+      "https://www.ucicyclocrossworldcup.com/en/calendar/2026-2027/besancon-2",
     country: "France",
     time_start: null,
     time_end: null,
@@ -161,13 +162,13 @@ test("buildOutputRace keeps the cyclocross24 race URL for cyclocross races", () 
     state: "upcoming",
     discipline: "cyclocross",
     classification: "CDM",
-    source_id: "18705",
+    source_id: null,
   });
 
   assert.deepEqual(buildOutputRace(race, "unavailable", []), {
     name: "UCI World Cup Besançon",
     date: "2026-12-29",
-    url: "https://cyclocross24.com/race/besancon/",
+    url: "https://www.ucicyclocrossworldcup.com/en/calendar/2026-2027/besancon-2",
     country: "France",
     discipline: "cyclocross",
     classification: "CDM",
@@ -182,11 +183,11 @@ test("buildOutputRace keeps the cyclocross24 race URL for cyclocross races", () 
   });
 });
 
-test("buildOutputRace preserves the CM classification for cyclocross championships", () => {
+test("buildOutputRace preserves the CM classification for cyclocross championships and ignores startlist candidates", () => {
   const race = makeRace({
     date: "2027-01-31",
-    title: "UCI World Championships Oostende",
-    edition_url: "https://cyclocross24.com/race/world-championships/",
+    title: "2027 UCI Cyclo-cross World Championships",
+    edition_url: "https://www.uci.org/competition-details/2027/CRO/74371",
     country: "Belgium",
     stage_type: null,
     stage_number: null,
@@ -194,14 +195,21 @@ test("buildOutputRace preserves the CM classification for cyclocross championshi
     state: "upcoming",
     discipline: "cyclocross",
     classification: "CM",
-    source_id: "18829",
+    source_id: null,
+    startlist_pdf_urls: [
+      "https://chronorace.blob.core.windows.net/webresources/20270129_cro/ost_cro_me_31_startlist.pdf",
+    ],
   });
 
   const output = buildOutputRace(race, "no_match", []);
-  assert.equal(output.url, "https://cyclocross24.com/race/world-championships/");
+  assert.equal(
+    output.url,
+    "https://www.uci.org/competition-details/2027/CRO/74371",
+  );
   assert.equal(output.discipline, "cyclocross");
   assert.equal(output.classification, "CM");
   assert.equal(output.stage_info, null);
+  assert.ok(!("startlist_pdf_urls" in output));
 });
 
 test("buildOutput wraps races in the published output shape", () => {

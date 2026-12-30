@@ -4,24 +4,34 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildOutput, buildOutputRace } from "./build.js";
 import { extractStartlistPdfUrl, parseCxParticipantsPdf } from "./cx-startlist.js";
-import { parseCxCalendarPage } from "./cyclocross.js";
+import {
+  findUciWorldsHubUrl,
+  parseUciWorldsDetailPage,
+  parseUciWorldsHubPage,
+  parseWorldCupCalendarPage,
+  uciWorldsTargetYear,
+} from "./cyclocross.js";
 import { extractEmbeddedJson, parseRacesPage, parseStartlist } from "./domestique.js";
-import { fetchBytes as defaultFetchBytes, fetchText as defaultFetchText } from "./fetch.js";
+import {
+  fetchBytes as defaultFetchBytes,
+  fetchBytesIfPresent as defaultFetchBytesIfPresent,
+  fetchText as defaultFetchText,
+} from "./fetch.js";
 import { isDebug, log } from "./log.js";
 import { matchRiders } from "./names.js";
 import { selectNextDate } from "./select.js";
 import type { Output, OutputRace, Race, StartlistStatus } from "./types.js";
 
 export const RACES_URL = "https://www.domestiquecycling.com/en/cycling-races/";
-export const CX_CALENDAR_URL = "https://cyclocross24.com/calendar/";
-
-export function cxRacePageUrl(sourceId: string): string {
-  return `https://cyclocross24.com/race/${sourceId}/`;
-}
+export const WC_CALENDAR_URL =
+  "https://www.ucicyclocrossworldcup.com/en/calendar";
+export const UCI_CX_DISCIPLINE_URL =
+  "https://www.uci.org/discipline/cyclo-cross/27qDl3RfvZBNwx1GhqJTwj?tab=races-results";
 
 export interface RunDeps {
   fetchText: (url: string) => Promise<string>;
   fetchBytes: (url: string) => Promise<Uint8Array>;
+  fetchBytesIfPresent: (url: string) => Promise<Uint8Array | null>;
   readFile: (path: string) => Promise<string>;
   writeFile: (path: string, content: string) => Promise<void>;
   rootDir: string;
@@ -65,22 +75,39 @@ async function fetchStartlist(
   race: Race,
   fetchText: RunDeps["fetchText"],
   fetchBytes: RunDeps["fetchBytes"],
+  fetchBytesIfPresent: RunDeps["fetchBytesIfPresent"],
 ): Promise<string[]> {
   if (race.discipline === "cyclocross") {
-    if (race.source_id === null || race.source_id === "") {
+    if (race.classification === "CM") {
+      const candidates = race.startlist_pdf_urls ?? [];
+      if (candidates.length === 0) {
+        log(
+          "fetch_startlist",
+          `No CM startlist PDF candidate URLs for ${race.title}`,
+        );
+        return [];
+      }
+      for (const pdfUrl of candidates) {
+        log("fetch_startlist", `Checking CM startlist PDF. url=${pdfUrl}`);
+        const pdfBytes = await fetchBytesIfPresent(pdfUrl);
+        if (pdfBytes === null) {
+          log("fetch_startlist", `CM startlist PDF not found (404). url=${pdfUrl}`);
+          continue;
+        }
+        log("fetch_startlist", `PDF fetched. size=${pdfBytes.length} bytes`);
+        const riders = parseCxParticipantsPdf(pdfBytes);
+        log("fetch_startlist", `Riders found: ${riders.length}`);
+        return riders;
+      }
       log(
         "fetch_startlist",
-        `CX race ${race.title} has no source_id; startlist unavailable`,
-      );
-      console.warn(
-        `Warning: ${race.title} (${race.date}) has no Men Elite source_id; startlist unavailable.`,
+        `No CM startlist PDF found for ${race.title}; startlist unavailable`,
       );
       return [];
     }
 
-    const racePageUrl = cxRacePageUrl(race.source_id);
-    log("fetch_startlist", `Fetching CX race page. url=${racePageUrl}`);
-    const racePageHtml = await fetchText(racePageUrl);
+    log("fetch_startlist", `Fetching CX race page. url=${race.edition_url}`);
+    const racePageHtml = await fetchText(race.edition_url);
     log("fetch_startlist", `HTML fetched. size=${racePageHtml.length} bytes`);
 
     const pdfUrl = extractStartlistPdfUrl(racePageHtml);
@@ -114,6 +141,8 @@ async function fetchStartlist(
 export async function run(overrides: Partial<RunDeps> = {}): Promise<Output> {
   const fetchText = overrides.fetchText ?? defaultFetchText;
   const fetchBytes = overrides.fetchBytes ?? defaultFetchBytes;
+  const fetchBytesIfPresent =
+    overrides.fetchBytesIfPresent ?? defaultFetchBytesIfPresent;
   const readFile = overrides.readFile ?? ((path: string) => fsReadFile(path, "utf8"));
   const writeFile =
     overrides.writeFile ?? ((path: string, content: string) => fsWriteFile(path, content, "utf8"));
@@ -139,10 +168,72 @@ export async function run(overrides: Partial<RunDeps> = {}): Promise<Output> {
   const roadRaces = parseRacesPage(racesHtml);
   log("fetch_races", `Parsed ${roadRaces.length} upcoming/ongoing UWT races`);
 
-  log("fetch_cx", `Fetching CX calendar. today=${today} url=${CX_CALENDAR_URL}`);
-  const cxHtml = await fetchText(CX_CALENDAR_URL);
-  log("fetch_cx", `HTML fetched. size=${cxHtml.length} bytes`);
-  const cxRaces = parseCxCalendarPage(cxHtml, today);
+  log(
+    "fetch_cx",
+    `Fetching CX World Cup calendar. today=${today} url=${WC_CALENDAR_URL}`,
+  );
+  const wcHtml = await fetchText(WC_CALENDAR_URL);
+  log("fetch_cx", `WC calendar HTML fetched. size=${wcHtml.length} bytes`);
+  const wcRaces = parseWorldCupCalendarPage(wcHtml, today);
+  log("fetch_cx", `Parsed ${wcRaces.length} upcoming CDM World Cup races`);
+
+  const cmRaces: Race[] = [];
+  const targetYear = uciWorldsTargetYear(today);
+  log(
+    "fetch_cx",
+    `Fetching UCI CX discipline page. target_year=${targetYear} url=${UCI_CX_DISCIPLINE_URL}`,
+  );
+  const disciplineHtml = await fetchText(UCI_CX_DISCIPLINE_URL);
+  log(
+    "fetch_cx",
+    `UCI discipline HTML fetched. size=${disciplineHtml.length} bytes`,
+  );
+  const hubUrl = findUciWorldsHubUrl(disciplineHtml, targetYear);
+  if (hubUrl === null) {
+    log(
+      "fetch_cx",
+      `No UCI World Championships hub found for ${targetYear}; no CM races this run`,
+    );
+  } else {
+    log("fetch_cx", `Fetching UCI Worlds hub. url=${hubUrl}`);
+    const hubHtml = await fetchText(hubUrl);
+    log("fetch_cx", `UCI Worlds hub HTML fetched. size=${hubHtml.length} bytes`);
+    const hub = parseUciWorldsHubPage(hubHtml);
+    log(
+      "fetch_cx",
+      `UCI Worlds hub parsed. details_url=${hub.detailsUrl} city=${hub.city ?? "unknown"}`,
+    );
+
+    log("fetch_cx", `Fetching UCI Worlds detail. url=${hub.detailsUrl}`);
+    const detailHtml = await fetchText(hub.detailsUrl);
+    log(
+      "fetch_cx",
+      `UCI Worlds detail HTML fetched. size=${detailHtml.length} bytes`,
+    );
+    const cmRace = parseUciWorldsDetailPage(detailHtml, {
+      detailsUrl: hub.detailsUrl,
+      city: hub.city,
+    });
+    if (cmRace.date > today) {
+      cmRaces.push(cmRace);
+      log(
+        "fetch_cx",
+        `Parsed CM race: ${cmRace.title} date=${cmRace.date} startlist_candidates=${cmRace.startlist_pdf_urls?.length ?? 0}`,
+      );
+    } else {
+      log(
+        "fetch_cx",
+        `CM race ${cmRace.title} date=${cmRace.date} is not after today=${today}; excluding`,
+      );
+    }
+  }
+
+  const cxRaces = [...wcRaces, ...cmRaces].sort((a, b) => {
+    if (a.date !== b.date) {
+      return a.date < b.date ? -1 : 1;
+    }
+    return 0;
+  });
   log("fetch_cx", `Parsed ${cxRaces.length} upcoming CDM/CM CX races`);
 
   const races = [...roadRaces, ...cxRaces].sort((a, b) => {
@@ -176,7 +267,12 @@ export async function run(overrides: Partial<RunDeps> = {}): Promise<Output> {
       "find_next_race",
       `Processing race: ${race.title} (${race.date}) discipline=${race.discipline} url=${race.edition_url}`,
     );
-    const startlist = await fetchStartlist(race, fetchText, fetchBytes);
+    const startlist = await fetchStartlist(
+      race,
+      fetchText,
+      fetchBytes,
+      fetchBytesIfPresent,
+    );
 
     let status: StartlistStatus;
     let matchedRiders: string[] = [];

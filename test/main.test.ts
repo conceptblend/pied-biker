@@ -1,14 +1,14 @@
 /// <reference types="node" />
-import { mock, test } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  CX_CALENDAR_URL,
   RACES_URL,
-  cxRacePageUrl,
+  UCI_CX_DISCIPLINE_URL,
+  WC_CALENDAR_URL,
   run,
   type RunDeps,
 } from "../src/main.js";
@@ -29,24 +29,37 @@ const racesPageHtml = fixture("races-page.html");
 const startlistHtml = fixture("startlist.html");
 const emptyStartlistHtml = fixture("empty-startlist.html");
 const missingMarkerHtml = fixture("missing-marker.html");
-const cxCalendarHtml = fixture("cx-calendar.html");
-const cxRacePage18705 = fixture("cx-race-page-18705.html");
-const cxRacePage18829 = fixture("cx-race-page-18829.html");
+const wcCalendarHtml = fixture("cx-world-cup-calendar.html");
+const wcRacePageZonhoven = fixture("cx-world-cup-race-page.html");
+const wcRacePageNoLink = fixture("cx-world-cup-race-page-no-link.html");
+const uciDisciplineHtml = fixture("uci-cx-discipline.html");
+const uciHubHtml = fixture("uci-worlds-hub.html");
+const uciDetailHtml = fixture("uci-worlds-detail.html");
 const besanconPdf = fixtureBytes("cx-world-cup-besancon-2026.pdf");
 const worldsPdf = fixtureBytes("cx-worlds-hulst-2026.pdf");
 
 const VUELTA_STARTLIST_URL =
   "https://www.domestiquecycling.com/en/cycling-races/vuelta-a-espana/2026/startlist/";
-const BESANCON_PDF_URL =
-  "https://www.ucicyclocrossworldcup.com/storage/programs/file_participants/597/597.pdf?t=1798100162";
-const WORLDS_RACE_PAGE_URL = "https://cyclocross24.com/race/world-championships/";
-const WORLDS_PDF_URL = "https://chronorace.test/2027/oostende-men-elite.pdf";
+const ZONHOVEN_RACE_PAGE_URL =
+  "https://www.ucicyclocrossworldcup.com/en/calendar/2026-2027/zonhoven-4";
+const HAMME_RACE_PAGE_URL =
+  "https://www.ucicyclocrossworldcup.com/en/calendar/2026-2027/hamme";
+const ZONHOVEN_PDF_URL =
+  "https://www.ucicyclocrossworldcup.com/storage/programs/file_participants/605/605.pdf?t=1798561860";
+const UCI_WORLDS_HUB_URL =
+  "https://www.uci.org/competition-hub/2027-uci-cyclo-cross-world-championships/5VLL2BRMbgM6HA3KRXUSyL";
+const UCI_WORLDS_DETAIL_URL =
+  "https://www.uci.org/competition-details/2027/CRO/74371";
+const WORLDS_OST_PDF_URL =
+  "https://chronorace.blob.core.windows.net/webresources/20270129_cro/ost_cro_me_31_startlist.pdf";
 const FIXED_NOW = new Date("2026-08-28T18:00:00Z");
 const GENERATED_AT = "2026-08-28T18:00:00Z";
-const EMPTY_CX_CALENDAR = "<ul></ul>";
+const EMPTY_WC_CALENDAR = "<div></div>";
+const EMPTY_UCI_DISCIPLINE = "<html><body></body></html>";
 
 type Route = string | Error;
 type BytesRoute = Uint8Array | Error;
+type BytesPresentRoute = Uint8Array | null | Error;
 
 function fakeFetchText(routes: Record<string, Route>): RunDeps["fetchText"] {
   return async (url: string): Promise<string> => {
@@ -65,6 +78,22 @@ function fakeFetchBytes(routes: Record<string, BytesRoute>): RunDeps["fetchBytes
   return async (url: string): Promise<Uint8Array> => {
     if (!(url in routes)) {
       throw new Error(`Unexpected fetchBytes: ${url}`);
+    }
+    const value = routes[url];
+    if (value instanceof Error) {
+      throw value;
+    }
+    return value;
+  };
+}
+
+function fakeFetchBytesIfPresent(
+  routes: Record<string, BytesPresentRoute>,
+  fallback: Uint8Array | null,
+): RunDeps["fetchBytesIfPresent"] {
+  return async (url: string): Promise<Uint8Array | null> => {
+    if (!(url in routes)) {
+      return fallback;
     }
     const value = routes[url];
     if (value instanceof Error) {
@@ -97,31 +126,6 @@ function roadPageHtml(
   );
 }
 
-function cxCalendarRow(options: {
-  date: string;
-  className: string;
-  title: string;
-  slug: string;
-  country?: string;
-  countryCode?: string;
-  sourceId?: string | null;
-}): string {
-  const country = options.country ?? "Belgium";
-  const countryCode = options.countryCode ?? "BE";
-  const sourceIdAttr =
-    options.sourceId === null
-      ? ""
-      : ` data-race='${options.sourceId ?? "99999"}'`;
-  return `
-    <li class='cx-cal-row' data-race-class='${options.className}' data-race-country='${countryCode}'>
-      <time datetime='${options.date}'>${options.date}</time>
-      <img class='flag bs16' alt='${country}' src='/images/flag/${country}.png'>
-      <a href='/race/${options.slug}/'><div class='cx-cal-truncate'>${options.title}</div></a>
-      <div class='cx-cal-class'>${options.className}</div>
-      <div class='cx-cal-winner'${sourceIdAttr}></div>
-    </li>`;
-}
-
 async function runWithWatchlist(
   t: { after: (fn: () => Promise<void>) => void },
   watchlist: string,
@@ -129,6 +133,8 @@ async function runWithWatchlist(
   options: {
     now?: Date;
     bytesRoutes?: Record<string, BytesRoute>;
+    bytesPresentRoutes?: Record<string, BytesPresentRoute>;
+    defaultBytesIfPresent?: Uint8Array | null;
   } = {},
 ): Promise<{ output: Output; outputFile: string }> {
   const dir = await mkdtemp(join(tmpdir(), "pied-biker-main-"));
@@ -139,10 +145,15 @@ async function runWithWatchlist(
 
   const output = await run({
     fetchText: fakeFetchText({
-      [CX_CALENDAR_URL]: EMPTY_CX_CALENDAR,
+      [WC_CALENDAR_URL]: EMPTY_WC_CALENDAR,
+      [UCI_CX_DISCIPLINE_URL]: EMPTY_UCI_DISCIPLINE,
       ...routes,
     }),
     fetchBytes: fakeFetchBytes(options.bytesRoutes ?? {}),
+    fetchBytesIfPresent: fakeFetchBytesIfPresent(
+      options.bytesPresentRoutes ?? {},
+      options.defaultBytesIfPresent ?? null,
+    ),
     rootDir: dir,
     now: () => options.now ?? FIXED_NOW,
   });
@@ -150,6 +161,14 @@ async function runWithWatchlist(
   return {
     output,
     outputFile: await readFile(join(dir, "output.json"), "utf8"),
+  };
+}
+
+function uciWorldsRoutes(): Record<string, Route> {
+  return {
+    [UCI_CX_DISCIPLINE_URL]: uciDisciplineHtml,
+    [UCI_WORLDS_HUB_URL]: uciHubHtml,
+    [UCI_WORLDS_DETAIL_URL]: uciDetailHtml,
   };
 }
 
@@ -279,34 +298,34 @@ test("matched_riders follows riders.txt order, not startlist order", async (t) =
   ]);
 });
 
-test("cyclocross matched: merged selection picks earlier CDM race, official PDF startlist, normalized watchlist order", async (t) => {
-  const now = new Date("2026-12-28T18:00:00Z");
+test("cyclocross matched: merged selection picks earlier CDM race from official World Cup site, PDF startlist", async (t) => {
+  const now = new Date("2026-12-30T18:00:00Z");
   const { output, outputFile } = await runWithWatchlist(
     t,
     "Not A Rider\nThibau Nys\nTadej Pogacar\nMichael Vanthourenhout\n",
     {
-      // Road race is later than Besançon (2026-12-29).
+      // Road race is later than Zonhoven (2027-01-03).
       [RACES_URL]: roadPageHtml("2027-01-19"),
-      [CX_CALENDAR_URL]: cxCalendarHtml,
-      [cxRacePageUrl("18705")]: cxRacePage18705,
+      [WC_CALENDAR_URL]: wcCalendarHtml,
+      [ZONHOVEN_RACE_PAGE_URL]: wcRacePageZonhoven,
     },
     {
       now,
       bytesRoutes: {
-        [BESANCON_PDF_URL]: besanconPdf,
+        [ZONHOVEN_PDF_URL]: besanconPdf,
       },
     },
   );
 
   assert.deepEqual(output, {
-    generated_at: "2026-12-28T18:00:00Z",
-    race_date: "2026-12-29",
+    generated_at: "2026-12-30T18:00:00Z",
+    race_date: "2027-01-03",
     races: [
       {
-        name: "UCI World Cup Besançon",
-        date: "2026-12-29",
-        url: "https://cyclocross24.com/race/besancon/",
-        country: "France",
+        name: "UCI World Cup Zonhoven",
+        date: "2027-01-03",
+        url: ZONHOVEN_RACE_PAGE_URL,
+        country: "Belgium",
         discipline: "cyclocross",
         classification: "CDM",
         time_start: null,
@@ -324,45 +343,31 @@ test("cyclocross matched: merged selection picks earlier CDM race, official PDF 
   assert.equal(outputFile, `${JSON.stringify(output, null, 2)}\n`);
 });
 
-test("cyclocross World Championships: multi-category PDF through main with normalized LAST First matching", async (t) => {
+test("cyclocross World Championships: multi-category PDF via official UCI pages and candidates", async (t) => {
   const now = new Date("2027-01-25T18:00:00Z");
-  const worldsCalendarHtml = `<ul>${cxCalendarRow({
-    date: "2027-01-31",
-    className: "CM",
-    title: "UCI World Championships Oostende",
-    slug: "world-championships",
-    country: "Belgium",
-    countryCode: "BE",
-    sourceId: "18829",
-  })}</ul>`;
-  const worldsRacePageHtml = `
-    <div>
-      <h3>Start List</h3>
-      <div><a href='${WORLDS_PDF_URL}'>Start List</a></div>
-    </div>`;
-
   const { output } = await runWithWatchlist(
     t,
     "Michael Boros\nNot A Rider\nMathieu van der Poel\n",
     {
       [RACES_URL]: roadPageHtml("2027-02-15", "UAE Tour"),
-      [CX_CALENDAR_URL]: worldsCalendarHtml,
-      [cxRacePageUrl("18829")]: worldsRacePageHtml,
+      ...uciWorldsRoutes(),
     },
     {
       now,
-      bytesRoutes: {
-        [WORLDS_PDF_URL]: worldsPdf,
+      bytesPresentRoutes: {
+        [WORLDS_OST_PDF_URL]: worldsPdf,
       },
+      defaultBytesIfPresent: null,
     },
   );
 
+  assert.equal(output.generated_at, "2027-01-25T18:00:00Z");
   assert.equal(output.race_date, "2027-01-31");
   assert.equal(output.races.length, 1);
   const race = output.races[0];
-  assert.equal(race.name, "UCI World Championships Oostende");
-  assert.equal(race.url, WORLDS_RACE_PAGE_URL);
-  assert.equal(race.url, "https://cyclocross24.com/race/world-championships/");
+  assert.equal(race.name, "2027 UCI Cyclo-cross World Championships");
+  assert.equal(race.url, UCI_WORLDS_DETAIL_URL);
+  assert.equal(race.country, "Belgium");
   assert.equal(race.discipline, "cyclocross");
   assert.equal(race.classification, "CM");
   assert.equal(race.stage_info, null);
@@ -373,74 +378,87 @@ test("cyclocross World Championships: multi-category PDF through main with norma
   ]);
 });
 
-test("cyclocross unavailable: race page without a Start List PDF link yields unavailable", async (t) => {
-  const now = new Date("2026-12-28T18:00:00Z");
-  const calendarHtml = `<ul>${cxCalendarRow({
-    date: "2027-02-06",
-    className: "CDM",
-    title: "UCI World Cup Zonhoven",
-    slug: "zonhoven",
-    country: "Belgium",
-    countryCode: "BE",
-    sourceId: "18829",
-  })}</ul>`;
-
+test("cyclocross unavailable: official race page without a Men Elite PDF link yields unavailable", async (t) => {
+  const now = new Date("2027-01-18T18:00:00Z");
   const { output, outputFile } = await runWithWatchlist(
     t,
     "Thibau Nys\n",
     {
       [RACES_URL]: roadPageHtml("2027-02-15", "UAE Tour"),
-      [CX_CALENDAR_URL]: calendarHtml,
-      [cxRacePageUrl("18829")]: cxRacePage18829,
+      [WC_CALENDAR_URL]: wcCalendarHtml,
+      [HAMME_RACE_PAGE_URL]: wcRacePageNoLink,
     },
     { now },
   );
 
-  assert.equal(output.race_date, "2027-02-06");
+  assert.equal(output.race_date, "2027-01-23");
   const race = output.races[0];
+  assert.equal(race.name, "UCI World Cup Hamme");
+  assert.equal(race.country, "Belgium");
   assert.equal(race.discipline, "cyclocross");
   assert.equal(race.classification, "CDM");
-  assert.equal(race.url, "https://cyclocross24.com/race/zonhoven/");
+  assert.equal(race.url, HAMME_RACE_PAGE_URL);
   assert.equal(race.stage_info, null);
   assert.equal(race.startlist_status, "unavailable");
   assert.deepEqual(race.matched_riders, []);
   assert.deepEqual(JSON.parse(outputFile), output);
 });
 
-test("cyclocross unavailable: missing source_id warns and skips race page fetch", async (t) => {
-  const now = new Date("2026-12-28T18:00:00Z");
-  const calendarHtml = `<ul>${cxCalendarRow({
-    date: "2027-02-07",
-    className: "CDM",
-    title: "UCI World Cup Mystery",
-    slug: "mystery",
-    country: "Belgium",
-    countryCode: "BE",
-    sourceId: null,
-  })}</ul>`;
-  const warn = mock.method(console, "warn", () => {});
-  t.after(() => warn.mock.restore());
-
+test("cyclocross unavailable: Worlds with all candidate PDFs missing (404) is still reported", async (t) => {
+  const now = new Date("2027-01-25T18:00:00Z");
   const { output } = await runWithWatchlist(
     t,
-    "Thibau Nys\n",
+    "Mathieu van der Poel\n",
     {
       [RACES_URL]: roadPageHtml("2027-02-15", "UAE Tour"),
-      [CX_CALENDAR_URL]: calendarHtml,
-      // No race page route: fetching it would throw "Unexpected fetch".
+      ...uciWorldsRoutes(),
     },
-    { now },
+    {
+      now,
+      defaultBytesIfPresent: null,
+    },
   );
 
-  assert.equal(output.race_date, "2027-02-07");
-  assert.equal(output.races[0].startlist_status, "unavailable");
-  assert.deepEqual(output.races[0].matched_riders, []);
-  assert.equal(warn.mock.callCount(), 1);
+  assert.equal(output.race_date, "2027-01-31");
+  assert.equal(output.races.length, 1);
+  const race = output.races[0];
+  assert.equal(race.name, "2027 UCI Cyclo-cross World Championships");
+  assert.equal(race.url, UCI_WORLDS_DETAIL_URL);
+  assert.equal(race.classification, "CM");
+  assert.equal(race.startlist_status, "unavailable");
+  assert.deepEqual(race.matched_riders, []);
+});
+
+test("failure: Worlds startlist non-404 fetch error propagates", async (t) => {
+  const now = new Date("2027-01-25T18:00:00Z");
+  const error = new Error(
+    `GET ${WORLDS_OST_PDF_URL} failed: 500 Internal Server Error`,
+  );
+
+  await assert.rejects(
+    runWithWatchlist(
+      t,
+      "Mathieu van der Poel\n",
+      {
+        [RACES_URL]: roadPageHtml("2027-02-15", "UAE Tour"),
+        ...uciWorldsRoutes(),
+      },
+      {
+        now,
+        bytesPresentRoutes: {
+          [WORLDS_OST_PDF_URL]: error,
+        },
+      },
+    ),
+    error,
+  );
 });
 
 test("failure: CX startlist PDF fetch error propagates", async (t) => {
-  const now = new Date("2026-12-28T18:00:00Z");
-  const error = new Error(`GET ${BESANCON_PDF_URL} failed: 503 Service Unavailable`);
+  const now = new Date("2026-12-30T18:00:00Z");
+  const error = new Error(
+    `GET ${ZONHOVEN_PDF_URL} failed: 503 Service Unavailable`,
+  );
 
   await assert.rejects(
     runWithWatchlist(
@@ -448,12 +466,12 @@ test("failure: CX startlist PDF fetch error propagates", async (t) => {
       "Thibau Nys\n",
       {
         [RACES_URL]: roadPageHtml("2027-01-19"),
-        [CX_CALENDAR_URL]: cxCalendarHtml,
-        [cxRacePageUrl("18705")]: cxRacePage18705,
+        [WC_CALENDAR_URL]: wcCalendarHtml,
+        [ZONHOVEN_RACE_PAGE_URL]: wcRacePageZonhoven,
       },
       {
         now,
-        bytesRoutes: { [BESANCON_PDF_URL]: error },
+        bytesRoutes: { [ZONHOVEN_PDF_URL]: error },
       },
     ),
     error,
@@ -461,7 +479,7 @@ test("failure: CX startlist PDF fetch error propagates", async (t) => {
 });
 
 test("failure: malformed CX startlist PDF bytes propagate parse error", async (t) => {
-  const now = new Date("2026-12-28T18:00:00Z");
+  const now = new Date("2026-12-30T18:00:00Z");
 
   await assert.rejects(
     runWithWatchlist(
@@ -469,12 +487,12 @@ test("failure: malformed CX startlist PDF bytes propagate parse error", async (t
       "Thibau Nys\n",
       {
         [RACES_URL]: roadPageHtml("2027-01-19"),
-        [CX_CALENDAR_URL]: cxCalendarHtml,
-        [cxRacePageUrl("18705")]: cxRacePage18705,
+        [WC_CALENDAR_URL]: wcCalendarHtml,
+        [ZONHOVEN_RACE_PAGE_URL]: wcRacePageZonhoven,
       },
       {
         now,
-        bytesRoutes: { [BESANCON_PDF_URL]: new Uint8Array([1, 2, 3]) },
+        bytesRoutes: { [ZONHOVEN_PDF_URL]: new Uint8Array([1, 2, 3]) },
       },
     ),
     /Invalid PDF/,
@@ -482,8 +500,7 @@ test("failure: malformed CX startlist PDF bytes propagate parse error", async (t
 });
 
 test("failure: CX race page fetch error propagates", async (t) => {
-  const now = new Date("2026-12-28T18:00:00Z");
-  const pageUrl = cxRacePageUrl("18705");
+  const now = new Date("2026-12-30T18:00:00Z");
 
   await assert.rejects(
     runWithWatchlist(
@@ -491,22 +508,42 @@ test("failure: CX race page fetch error propagates", async (t) => {
       "Thibau Nys\n",
       {
         [RACES_URL]: roadPageHtml("2027-01-19"),
-        [CX_CALENDAR_URL]: cxCalendarHtml,
-        [pageUrl]: new Error(`GET ${pageUrl} failed: 500 Internal Server Error`),
+        [WC_CALENDAR_URL]: wcCalendarHtml,
+        [ZONHOVEN_RACE_PAGE_URL]: new Error(
+          `GET ${ZONHOVEN_RACE_PAGE_URL} failed: 500 Internal Server Error`,
+        ),
       },
       { now },
     ),
-    new Error(`GET ${pageUrl} failed: 500 Internal Server Error`),
+    new Error(
+      `GET ${ZONHOVEN_RACE_PAGE_URL} failed: 500 Internal Server Error`,
+    ),
   );
 });
 
 test("failure: CX calendar fetch error propagates", async (t) => {
-  const error = new Error(`GET ${CX_CALENDAR_URL} failed: 500 Internal Server Error`);
+  const error = new Error(
+    `GET ${WC_CALENDAR_URL} failed: 500 Internal Server Error`,
+  );
 
   await assert.rejects(
     runWithWatchlist(t, "Tadej Pogacar\n", {
       [RACES_URL]: roadPageHtml("2027-01-19"),
-      [CX_CALENDAR_URL]: error,
+      [WC_CALENDAR_URL]: error,
+    }),
+    error,
+  );
+});
+
+test("failure: UCI CX discipline fetch error propagates", async (t) => {
+  const error = new Error(
+    `GET ${UCI_CX_DISCIPLINE_URL} failed: 500 Internal Server Error`,
+  );
+
+  await assert.rejects(
+    runWithWatchlist(t, "Tadej Pogacar\n", {
+      [RACES_URL]: roadPageHtml("2027-01-19"),
+      [UCI_CX_DISCIPLINE_URL]: error,
     }),
     error,
   );
@@ -524,7 +561,7 @@ test("road race earlier than CX race is selected over cyclocross", async (t) => 
     {
       // Earlier than the next CX race on the fixture (Zonhoven, 2027-01-03).
       [RACES_URL]: roadPageHtml("2026-12-31", "Tour Down Under", roadUrl),
-      [CX_CALENDAR_URL]: cxCalendarHtml,
+      [WC_CALENDAR_URL]: wcCalendarHtml,
       [startlistUrl]: startlistHtml,
     },
     { now },

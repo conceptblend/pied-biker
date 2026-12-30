@@ -1,6 +1,6 @@
 # Discovery: UCI Cyclocross Calendar Source (CDM + CM)
 
-> **Implementation note (2026-12-28):** Cyclocross24's calendar was adopted as the CX calendar source and is wired into the merged next-race pipeline; see `LADRs/11-cyclocross-support.md`. The rest of this document is retained as discovery notes.
+> **Status note (2026-12-30):** Cyclocross24 was initially implemented (ADR 11) but is **not** usable from GitHub Actions — `GET https://cyclocross24.com/calendar/` (and race pages) return HTTP 403 Cloudflare challenges from GitHub runner IPs. The active CX sources are now official: UCI World Cup calendar/race pages on `www.ucicyclocrossworldcup.com` (`CDM`) and UCI discipline/hub/detail pages on `www.uci.org` (`CM`), with official ChronoRace PDFs for startlists. See `LADRs/12-cx-official-sources-after-github-egress-block.md`. The rest of this document is retained as historical discovery notes (its Cyclocross24 recommendation is superseded).
 
 Date: 2026-12-28 · Branch: `spike/cx-calendar` · Scope: read-only source discovery (no production code changes)
 

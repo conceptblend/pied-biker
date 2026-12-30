@@ -1,6 +1,6 @@
 # Cyclocross Startlist Source Discovery (CDM / CM)
 
-> **Implementation note (2026-12-28):** The user chose **official ChronoRace PDFs only**, discovered via the Cyclocross24 Men Elite race page. The cyclinguptodate.com and idlprocycling.com news-article sources evaluated below are **not used** in the implementation. See `LADRs/11-cyclocross-support.md`; the rest of this document is retained as historical discovery notes.
+> **Status note (2026-12-30):** The implementation uses **official ChronoRace PDFs only**; cyclinguptodate.com and idlprocycling.com news articles evaluated below are not used. Cyclocross24 was initially used to discover World Cup PDF links (ADR 11), but `cyclocross24.com` is blocked with HTTP 403 from GitHub Actions runner IPs. Active startlist flow (ADR 12): official World Cup race pages on `www.ucicyclocrossworldcup.com` link Men Elite `Participants` PDFs (`CDM`), and official Worlds startlists are fetched best-effort from ChronoRace blob candidate URLs derived from UCI competition pages (`CM`, `chronorace.blob.core.windows.net`). See `LADRs/12-cx-official-sources-after-github-egress-block.md`; the rest of this document is retained as historical discovery notes (its Cyclocross24 recommendation is superseded).
 
 Date: 2026-12-28 · Spike branch: `spike/cx-startlist`
 Scope: find a server-side-fetchable source for UCI Men's Elite Cyclocross World Cup (`CDM`) and World Championships (`CM`) startlists, usable from a plain Node 24 `fetch` in GitHub Actions with zero runtime dependencies.

@@ -13,52 +13,65 @@ const besanconPdf = readFileSync(
 const worldsPdf = readFileSync(
   new URL("../../test/fixtures/cx-worlds-hulst-2026.pdf", import.meta.url),
 );
-const racePage18705 = readFileSync(
-  new URL("../../test/fixtures/cx-race-page-18705.html", import.meta.url),
+const racePageZonhoven = readFileSync(
+  new URL("../../test/fixtures/cx-world-cup-race-page.html", import.meta.url),
   "utf8",
 );
-const racePage18829 = readFileSync(
-  new URL("../../test/fixtures/cx-race-page-18829.html", import.meta.url),
+const racePageNoLink = readFileSync(
+  new URL(
+    "../../test/fixtures/cx-world-cup-race-page-no-link.html",
+    import.meta.url,
+  ),
   "utf8",
 );
 
-test("extractStartlistPdfUrl finds the Men Elite startlist PDF on race page 18705", () => {
+test("extractStartlistPdfUrl finds the Men Elite participants PDF on the Zonhoven race page", () => {
   assert.equal(
-    extractStartlistPdfUrl(racePage18705),
-    "https://www.ucicyclocrossworldcup.com/storage/programs/file_participants/597/597.pdf?t=1798100162",
+    extractStartlistPdfUrl(racePageZonhoven),
+    "https://www.ucicyclocrossworldcup.com/storage/programs/file_participants/605/605.pdf?t=1798561860",
   );
 });
 
-test("extractStartlistPdfUrl returns null when the Start List section has no link", () => {
-  assert.equal(extractStartlistPdfUrl(racePage18829), null);
+test("extractStartlistPdfUrl returns null when Men Elite has no participants link yet", () => {
+  assert.equal(extractStartlistPdfUrl(racePageNoLink), null);
 });
 
-test("extractStartlistPdfUrl scopes to the Start List section and handles quotes/entities", () => {
+test("extractStartlistPdfUrl scopes to Men Elite and handles quotes/entities", () => {
   const html = `
-    <div>
-      <h3 class='h3'><i class='fas fa-file-pdf'></i> Downloads</h3>
-      <a href='https://example.com/unrelated.pdf'>Unrelated</a>
+    <div class="next-race-programma-events">
+      <p class="next-race-programma-title">Women Elite</p>
+      <p>13:40</p>
+      <div class="button-group">
+        <a href="https://example.com/women.pdf">Participants</a>
+      </div>
+      <p class="next-race-programma-title">Men Elite</p>
+      <p>15:10</p>
+      <div class="button-group">
+        <a target="_blank" href = ' https://example.com/men.pdf?a=1&amp;b=2 '>Participants</a>
+      </div>
     </div>
-    <div>
-      <h3 class="h3">Start List</h3>
-      <div><a target="_blank" href = " https://example.com/startlist.pdf?a=1&amp;b=2 ">Start List</a></div>
-    </div>
-    <div>
-      <h3>Results</h3>
+    <div class="downloads">
+      <p class="next-race-programma-title">Results</p>
       <a href="https://example.com/results.pdf">Results</a>
     </div>`;
   assert.equal(
     extractStartlistPdfUrl(html),
-    "https://example.com/startlist.pdf?a=1&b=2",
+    "https://example.com/men.pdf?a=1&b=2",
   );
 
-  const noLinkYet = `
-    <h2>Start List</h2>
-    <div>-</div>
-    <h2>Results</h2>
-    <a href="https://example.com/results.pdf">Results</a>`;
-  assert.equal(extractStartlistPdfUrl(noLinkYet), null);
-  assert.equal(extractStartlistPdfUrl("<h1>No sections here</h1>"), null);
+  const womenOnly = `
+    <div class="next-race-programma-events">
+      <p class="next-race-programma-title">Women Elite</p>
+      <p>13:40</p>
+      <div class="button-group">
+        <a href="https://example.com/women.pdf">Participants</a>
+      </div>
+      <p class="next-race-programma-title">Men Elite</p>
+      <p>15:10</p>
+    </div>
+    <div class="downloads"><a href="https://example.com/other.pdf">Other</a></div>`;
+  assert.equal(extractStartlistPdfUrl(womenOnly), null);
+  assert.equal(extractStartlistPdfUrl("<div>No programme here</div>"), null);
 });
 
 test("parseCxParticipantsPdf extracts Besançon Men Elite starters and excludes substitutes", () => {

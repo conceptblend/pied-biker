@@ -5,6 +5,8 @@ status: accepted
 
 # ADR 11: Cyclocross World Cup and World Championships Support
 
+> **Source update:** The Cyclocross24 calendar/race-page source described below was blocked with HTTP 403 from GitHub Actions runner IPs and has been replaced by official UCI / UCI World Cup sources. See [ADR 12](12-cx-official-sources-after-github-egress-block.md) for the active source decisions; the rest of this ADR is retained for historical context.
+
 ## Context
 
 The tool originally reported only UCI Men's Elite UWT road races sourced from Domestique. The user asked to also cover Men's Elite cyclocross World Cup (`CDM`) and World Championships (`CM`) races, using the same next-race selection and watchlist matching as road.

@@ -71,11 +71,25 @@
 
 ## Phase 4 — Cyclocross support (CDM + CM)
 
+> Initial implementation used Cyclocross24; its calendar/race-page source layer was superseded in Phase 5 (ADR 12) after GitHub Actions egress received HTTP 403 from cyclocross24.com.
+
 - [x] `src/types.ts` — added `Discipline` (`"road" | "cyclocross"`), `classification`, and `source_id` to `Race`; added `discipline`/`classification` to `OutputRace`; road uses `classification: null`
-- [x] `src/cyclocross.ts` — `parseCxCalendarPage(html, today)` parses Cyclocross24 `/calendar/` rows filtered to upcoming non-cancelled `CDM`/`CM`, with slug race URL, classification, and Men Elite `source_id`
-- [x] `src/pdf.ts` + `src/cx-startlist.ts` — zero-dependency positioned-text PDF reader and official ChronoRace startlist parser: `extractStartlistPdfUrl` (Start List section link or null) and `parseCxParticipantsPdf` (Men Elite only, substitutes `S-` excluded)
+- [x] `src/cyclocross.ts` — initial `parseCxCalendarPage(html, today)` for Cyclocross24 `/calendar/` (superseded by Phase 5 official-source parsers)
+- [x] `src/pdf.ts` + `src/cx-startlist.ts` — zero-dependency positioned-text PDF reader and official ChronoRace startlist parser: `extractStartlistPdfUrl` (programme Participants link or null; updated in Phase 5 to official World Cup race pages) and `parseCxParticipantsPdf` (Men Elite only, substitutes `S-` excluded)
 - [x] `src/names.ts` — normalized `normalizeRiderName` + `matchRiders` shared by road and CX; order/case/diacritic/punctuation-insensitive, preserves watchlist order/spelling
 - [x] `src/fetch.ts` — added `fetchBytes(url)` with the same timeout/network/non-2xx error semantics as `fetchText`
-- [x] `src/main.ts` — fetches road + CX calendars, merges/sorts by date, selects next race across both disciplines; road startlist via Domestique, CX startlist via Cyclocross24 Men Elite race page + official PDF; missing `source_id`/PDF link → `unavailable`; failures propagate
+- [x] `src/main.ts` — fetches road + CX calendars, merges/sorts by date, selects next race across both disciplines; road startlist via Domestique, CX startlist via Cyclocross24 Men Elite race page + official PDF (source layer superseded by Phase 5); failures propagate
 - [x] `test/` — offline fixtures for CX calendar, race pages, World Cup and World Championships PDFs; tests for calendar/PDF/name normalization, `fetchBytes`, merged selection, normalized matching through main, unavailable paths, and error propagation
 - [x] Docs: `LADRs/11-cyclocross-support.md`, `README.md`, `REQUIREMENTS.md`, `TASKS.md`, `openapi.yaml`, `output.json.example`, discovery notes updated for CX support
+
+---
+
+## Phase 5 — Official CX sources after GitHub egress block
+
+- [x] `LADRs/12-cx-official-sources-after-github-egress-block.md` — documents cyclocross24.com 403 block from Actions, replacement official sources, Worlds PDF candidate convention/risk
+- [x] `src/cyclocross.ts` — parses official UCI World Cup `/en/calendar` (`CDM`), selects/parses UCI Worlds discipline/hub/detail pages (`CM`), generates ChronoRace Worlds PDF candidates
+- [x] `src/cx-startlist.ts` — `extractStartlistPdfUrl` parses official World Cup race-page `Men Elite` programme Participants PDF link (not Women Elite; null when unpublished)
+- [x] `src/fetch.ts` — added `fetchBytesIfPresent(url)` returning null only on 404, throwing on network/other HTTP errors
+- [x] `src/types.ts` · `src/main.ts` — optional internal `startlist_pdf_urls` on CM `Race`; main fetches WC calendar, UCI Worlds pages, CDM official race page PDF, CM candidate PDFs; no cyclocross24 URLs remain in production code
+- [x] `test/` — official source fixtures (WC calendar/race pages, UCI discipline/hub/detail), tests for year selection, candidate generator (verified 2026 Hulst + 2027 Ostend), fetch helper, merged CDM/CM matched/unavailable/error paths
+- [x] Docs: `README.md`, `REQUIREMENTS.md`, `TASKS.md`, `openapi.yaml`, `LADRs/11` note, discovery docs status notes updated to official sources

@@ -75,7 +75,7 @@ components:
       properties:
         name:
           type: string
-          description: Race title as it appears on Domestique (road) or Cyclocross24 (cyclocross).
+          description: Race title as it appears on Domestique (road), the official UCI World Cup calendar (CDM), or the official UCI competition page (CM).
           examples: ["Itzulia Basque Country"]
         date:
           type: string
@@ -87,7 +87,7 @@ components:
           format: uri
           description: >
             Direct URL for this race: the Domestique startlist page for road,
-            or the Cyclocross24 race page for cyclocross (no `startlist/` suffix).
+            or the official UCI World Cup race page (CDM) / UCI competition detail page (CM) for cyclocross (no `startlist/` suffix).
           examples: ["https://www.domestiquecycling.com/en/cycling-races/itzulia-basque-country/2026/startlist/"]
         country:
           type: string

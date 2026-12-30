@@ -20,29 +20,78 @@ function normalizeWhitespace(value: string): string {
   return value.replace(/\s+/g, " ").trim();
 }
 
+function findDivBlockEnd(html: string, openTagEnd: number): number {
+  let depth = 1;
+  const tagRe = /<(\/?)div\b[^>]*>/gi;
+  tagRe.lastIndex = openTagEnd;
+  let match: RegExpExecArray | null;
+  while ((match = tagRe.exec(html)) !== null) {
+    if (match[1] === "/") {
+      depth--;
+      if (depth === 0) {
+        return match.index;
+      }
+    } else {
+      depth++;
+    }
+  }
+  return html.length;
+}
+
+function findProgrammeEventsEnd(html: string, markerStart: number): number | null {
+  const openRe =
+    /<div\b[^>]*class\s*=\s*(?:"[^"]*\bnext-race-programma-events\b[^"]*"|'[^']*\bnext-race-programma-events\b[^']*')[^>]*>/gi;
+  let containerStart: number | null = null;
+  let containerOpenEnd = 0;
+  let match: RegExpExecArray | null;
+  while ((match = openRe.exec(html)) !== null) {
+    if (match.index >= markerStart) {
+      break;
+    }
+    containerStart = match.index;
+    containerOpenEnd = match.index + match[0].length;
+  }
+  if (containerStart === null) {
+    return null;
+  }
+  return findDivBlockEnd(html, containerOpenEnd);
+}
+
 /**
- * Return the official startlist PDF URL from a cyclocross24 Men Elite race page,
- * or null when no startlist PDF has been published yet.
+ * Return the official Men Elite startlist PDF URL from a UCI World Cup race
+ * page, or null when no participants PDF has been published yet.
  */
 export function extractStartlistPdfUrl(racePageHtml: string): string | null {
-  const headingRe = /<h[1-6]\b[^>]*>[\s\S]*?<\/h[1-6]>/gi;
-  let sectionStart: number | null = null;
+  const titleRe =
+    /<p\b[^>]*class\s*=\s*(?:"[^"]*\bnext-race-programma-title\b[^"]*"|'[^']*\bnext-race-programma-title\b[^']*')[^>]*>([\s\S]*?)<\/p>/gi;
+  const titles = [...racePageHtml.matchAll(titleRe)];
 
-  for (const match of racePageHtml.matchAll(headingRe)) {
-    const headingText = normalizeWhitespace(stripTags(match[0]));
-    if (/^Start\s*List$/i.test(headingText)) {
-      sectionStart = (match.index ?? 0) + match[0].length;
+  let target: RegExpExecArray | null = null;
+  for (const match of titles) {
+    const title = normalizeWhitespace(stripTags(match[1]));
+    if (/^Men\s+Elite$/i.test(title)) {
+      target = match;
       break;
     }
   }
-  if (sectionStart === null) return null;
+  if (target === null) return null;
 
-  const rest = racePageHtml.slice(sectionStart);
-  const nextHeadingIndex = rest.search(/<h[1-6]\b/i);
-  const section =
-    nextHeadingIndex >= 0
-      ? rest.slice(0, nextHeadingIndex)
-      : rest.slice(0, 2000);
+  const sectionStart = (target.index ?? 0) + target[0].length;
+  const nextTitle = titles.find(
+    (match) => (match.index ?? 0) > (target.index ?? 0),
+  );
+  let sectionEnd =
+    nextTitle !== undefined
+      ? (nextTitle.index ?? racePageHtml.length)
+      : racePageHtml.length;
+  const programmeEnd = findProgrammeEventsEnd(
+    racePageHtml,
+    target.index ?? 0,
+  );
+  if (programmeEnd !== null && programmeEnd >= sectionStart) {
+    sectionEnd = Math.min(sectionEnd, programmeEnd);
+  }
+  const section = racePageHtml.slice(sectionStart, sectionEnd);
 
   const anchorRe = /<a\b[^>]*>/gi;
   for (const match of section.matchAll(anchorRe)) {
@@ -57,7 +106,7 @@ export function extractStartlistPdfUrl(racePageHtml: string): string | null {
     if (href.startsWith("//")) {
       href = `https:${href}`;
     } else if (href.startsWith("/")) {
-      href = `https://cyclocross24.com${href}`;
+      href = `https://www.ucicyclocrossworldcup.com${href}`;
     }
     return href;
   }
