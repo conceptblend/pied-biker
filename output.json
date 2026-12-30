@@ -1,20 +1,25 @@
 {
-  "generated_at": "2026-12-27T21:59:48Z",
-  "race_date": "2027-01-19",
+  "generated_at": "2026-12-30T19:32:18Z",
+  "race_date": "2027-01-03",
   "races": [
     {
-      "name": "Tour Down Under",
-      "date": "2027-01-19",
-      "url": "https://www.domestiquecycling.com/en/cycling-races/tour-down-under/2027/startlist/",
-      "country": "Australia",
+      "name": "UCI World Cup Zonhoven",
+      "date": "2027-01-03",
+      "url": "https://www.ucicyclocrossworldcup.com/en/calendar/2026-2027/zonhoven-4",
+      "country": "Belgium",
+      "discipline": "cyclocross",
+      "classification": "CDM",
       "time_start": null,
       "time_end": null,
       "distance": null,
       "location_start": null,
       "location_end": null,
       "stage_info": null,
-      "startlist_status": "unavailable",
-      "matched_riders": []
+      "startlist_status": "matched",
+      "matched_riders": [
+        "Mathieu van der Poel",
+        "Wout van Aert"
+      ]
     }
   ]
 }
